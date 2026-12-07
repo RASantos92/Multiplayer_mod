@@ -1,5 +1,7 @@
 using GamesByMalcs.Melvor2;
 using GamesByMalcs.Melvor2.Data.Items;
+using GamesByMalcs.Melvor2.Tooltips;
+using GamesByMalcs.Melvor2.UIServices;
 using Godot;
 using Melvor2.Chat.GameState;
 using Melvor2.Chat.Guilds;
@@ -13,6 +15,76 @@ namespace Melvor2.Chat;
 /// </summary>
 internal sealed partial class GuildWindow
 {
+    /// <summary>Where the game's item tooltip opens next to a marketplace row.</summary>
+    private sealed class ItemTipPlace : ITooltipConfig
+    {
+        public PopupPlacement Placement => PopupPlacement.Right;
+        public PopupPlacement FallbackPlacement => PopupPlacement.Left;
+        public float OffsetX => 0;
+        public float OffsetY => 0;
+        public float PaddingX => 5;
+        public float PaddingY => 5;
+        public float DelayOnShow => 0;
+        public float DelayOnHide => 0;
+        public bool FollowMouse => false;
+    }
+
+    private static readonly ItemTipPlace s_itemTipPlace = new();
+
+    /// <summary>The control the game's item tooltip is showing for, if it was opened from here.</summary>
+    private Control? _itemTipFor;
+    private bool _itemTipFailed;
+
+    /// <summary>
+    /// Hovering over `control` shows the game's own tooltip for the item: its description, stats and value, as
+    /// in the bank. If the game's tooltip cannot be used, the item's name and description show as plain text.
+    /// </summary>
+    private T WithItemTip<T>(T control, Item item) where T : Control
+    {
+        if (_itemTipFailed)
+        {
+            string? about = item.Description?.Text;
+            control.TooltipText = BankAccess.Name(item) + (string.IsNullOrEmpty(about) ? "" : "\n" + about);
+            return control;
+        }
+        // Rows and labels let the mouse through by default and would never hear it arrive.
+        if (control.MouseFilter == Control.MouseFilterEnum.Ignore) control.MouseFilter = Control.MouseFilterEnum.Pass;
+        control.MouseEntered += () =>
+        {
+            if (_itemTipFailed) return;
+            try
+            {
+                UIServiceLocator.ItemTooltipService.ShowForItem(control, item, s_itemTipPlace, true, false);
+                _itemTipFor = control;
+            }
+            catch (Exception e)
+            {
+                _itemTipFailed = true;
+                ModEntry.Log("Item tooltips in the marketplace disabled after error: " + e.Message);
+            }
+        };
+        control.MouseExited += () => HideItemTip(control);
+        // A rebuilt page frees the row under the mouse without the mouse ever leaving it.
+        control.TreeExiting += () => HideItemTip(control);
+        return control;
+    }
+
+    /// <summary>Closes the item tooltip if it was opened for `owner` (or, with none given, for anything here).</summary>
+    private void HideItemTip(Control? owner = null)
+    {
+        if (_itemTipFor == null || (owner != null && !ReferenceEquals(owner, _itemTipFor))) return;
+        _itemTipFor = null;
+        try
+        {
+            UIServiceLocator.ItemTooltipService.Hide();
+        }
+        catch (Exception e)
+        {
+            _itemTipFailed = true;
+            ModEntry.Log("Item tooltips in the marketplace disabled after error: " + e.Message);
+        }
+    }
+
     private readonly List<(SpinBox Box, string What)> _numbers = new();
     private bool _market;
     private Button _marketButton = null!;
@@ -41,6 +113,18 @@ internal sealed partial class GuildWindow
         {
             _status.Text = "Join or create a guild to use its marketplace.";
             return;
+        }
+        if (!_service.FeatureOn(_guildId, Features.Market))
+        {
+            // The guild being looked at has no marketplace: use one of mine that does.
+            GuildInfo? other = _service.Guilds.FirstOrDefault(g => _service.FeatureOn(g.Id, Features.Market));
+            if (other == null)
+            {
+                _status.Text = "The Marketplace is switched off.";
+                return;
+            }
+            Select(other.Id, rebuild: false);
+            RebuildLeft();
         }
         Game? game = ModEntry.CurrentGame();
         Item? item = game == null ? null : BankAccess.FindItem(game, itemId);
@@ -150,7 +234,7 @@ internal sealed partial class GuildWindow
             Label name = Text(BankAccess.Name(item, qty) + "  x" + listing.Qty.ToString("N0"));
             name.ClipText = true;
             name.AutowrapMode = TextServer.AutowrapMode.Off;
-            Control itemCell = Row(IconRect(item.Icon, 28), Grow(name));
+            Control itemCell = WithItemTip(Row(IconRect(item.Icon, 28), Grow(name)), item);
             itemCell.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             table.AddChild(itemCell);
 
@@ -171,6 +255,8 @@ internal sealed partial class GuildWindow
                     _buyQty = 1;
                     _offerPrice = Math.Max(MarketService.PriceRange(value).Min, listing.Price - 1);
                     RebuildMarket();
+                    // The buy panel is at the top of the page; in a long list it would open out of sight.
+                    if (_page.GetParent() is ScrollContainer scroll) scroll.ScrollVertical = 0;
                 });
             action.CustomMinimumSize = new Vector2(mine ? 170 : 90, 32);
             action.Disabled = market.Busy;
@@ -410,7 +496,7 @@ internal sealed partial class GuildWindow
                 pick.Alignment = HorizontalAlignment.Left;
                 pick.ClipText = true;
                 pick.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-                grid.AddChild(pick);
+                grid.AddChild(WithItemTip(pick, entry.Item));
             }
             _page.AddChild(grid);
             if (matches.Count > 120) _page.AddChild(Text("Showing 120 of " + matches.Count + ". Pick a category or search to narrow it down."));

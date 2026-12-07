@@ -23,9 +23,15 @@ using Mono.Cecil.Cil;
 const string BootstrapTypeName = "Melvor2ModBootstrap";
 const string MainTypeName = "GamesByMalcs.Melvor2.Main";
 
+if (args.Length == 3 && args[0] == "link")
+{
+    return LoaderFolder.Create(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+}
+
 if (args.Length != 2)
 {
     Console.Error.WriteLine("Usage: Melvor2.Patcher <input game dll> <output dll>");
+    Console.Error.WriteLine("       Melvor2.Patcher link <game data folder> <loader data folder>");
     return 1;
 }
 

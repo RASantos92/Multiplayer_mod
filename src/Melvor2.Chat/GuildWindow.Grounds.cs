@@ -71,9 +71,14 @@ internal sealed partial class GuildWindow
         grounds.Load(guild.Id);
         _numbers.Clear();
 
-        if (!grounds.Tiers.TryGetValue(guild.Id, out List<GroundsTier>? tiers) || tiers.Count == 0)
+        if (!grounds.Tiers.TryGetValue(guild.Id, out List<GroundsTier>? tiers))
         {
             _page.AddChild(Text("Loading..."));
+            return;
+        }
+        if (tiers.Count == 0)
+        {
+            _page.AddChild(Text("The guild owner has switched every location off."));
             return;
         }
 
@@ -128,7 +133,9 @@ internal sealed partial class GuildWindow
                 if (active)
                 {
                     // Nothing to do here until the last week: just the name and how long the bonus lasts.
-                    Label built = Text(location.Name + "   (built)");
+                    // Not a wrapping label: next to the bonus text, which takes the spare width, one would
+                    // shrink to a single letter per line.
+                    Label built = Short(location.Name + "   (built)");
                     built.AddThemeFontSizeOverride("font_size", 17);
                     _page.AddChild(Row(built, Grow(bonus)));
                     AddCountdown(location, "The tasks come back for the last 7 days, so the guild can add another 30.");

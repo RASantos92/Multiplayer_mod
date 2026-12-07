@@ -3,6 +3,7 @@ param([string]$GameDir)
 $ErrorActionPreference = 'Stop'
 trap { Write-Host ''; Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }
 . "$PSScriptRoot\find-game.ps1"
+. "$PSScriptRoot\loader-start.ps1"
 
 $GameDir = Find-Melvor2 $GameDir
 if (Get-Process Melvor2 -ErrorAction SilentlyContinue) { throw 'Melvor Idle 2 is running. Close it and run this again.' }
@@ -10,6 +11,11 @@ if (Get-Process Melvor2 -ErrorAction SilentlyContinue) { throw 'Melvor Idle 2 is
 $dataDir = Join-Path $GameDir 'data_GamesByMalcs.Melvor2_windows_x86_64'
 $gameDll = Join-Path $dataDir 'GamesByMalcs.Melvor2.dll'
 $origDll = "$gameDll.orig"
+
+# First stop the game engine starting the loader, then remove the loader's folder.
+Disable-LoaderStart $GameDir
+Remove-Item (Join-Path $GameDir 'data_Melvor2.ModLoader_windows_x86_64') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $GameDir 'Melvor2.ModLoader.log') -ErrorAction SilentlyContinue
 
 $patched = [IO.File]::ReadAllText($gameDll, [Text.Encoding]::GetEncoding(28591)).Contains('Melvor2ModBootstrap')
 if ((Test-Path $origDll) -and -not $patched) {
@@ -23,7 +29,7 @@ if ((Test-Path $origDll) -and -not $patched) {
 } elseif ($patched) {
     Write-Host 'No .orig backup found, so the game DLL is still patched. In Steam, verify the game files to restore it.'
 } else {
-    Write-Host 'No .orig backup found. If the game misbehaves, verify the game files in Steam.'
+    Write-Host 'The game DLL is the original one; nothing to restore.'
 }
 Remove-Item (Join-Path $dataDir 'Melvor2.ModLoader.dll') -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $GameDir 'mods\Melvor2.Chat.dll') -ErrorAction SilentlyContinue

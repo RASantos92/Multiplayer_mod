@@ -7,6 +7,9 @@
 //            nothing; finishing them adds another 30 days to the end date).
 //   donate   the member's game removes the items from the bank, then POSTs the donation. The reply
 //            says how many were accepted; the game puts the rest back.
+//   off      the owner can switch the grounds, or single locations, off (see features.js). What is off
+//            is paused: it gives no bonus, takes no progress and cannot finish; what it had is kept, and
+//            the days of a bonus keep running.
 //   counts   what members do by playing (kills, laps, items made...) rides on /sync as numbered batches
 //            of how much the game's own counters grew. A batch counts for every guild the player is in.
 //
@@ -15,6 +18,7 @@
 //
 // The server cannot see anyone's game: counts and donations are taken on trust, within sanity limits.
 import { HttpError } from './app.js';
+import { featureOff, partOff } from './features.js';
 import { GROUPS, STEP, TIERS } from './groundsData.js';
 
 export const GROUNDS_LIMITS = {
@@ -57,6 +61,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
     if (!until || t >= until) return 'open';
     return t >= until - G.renewMs ? 'renew' : 'active';
   }
+  const isOff = (guild, loc) => partOff(guild, 'grounds', loc.id);
   const needOf = (task, members) => task.need * UNIT * Math.max(1, members);
 
   /** The bonuses a guild has right now, for /sync: [{id, value}] with `value` in percent. */
@@ -64,7 +69,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
     // Two locations with the same kind of bonus add up.
     const sum = new Map();
     for (const loc of LOCATIONS) {
-      if (untilOf(guild, loc) > t) sum.set(loc.bonus.id, (sum.get(loc.bonus.id) ?? 0) + loc.bonus.value);
+      if (untilOf(guild, loc) > t && !isOff(guild, loc)) sum.set(loc.bonus.id, (sum.get(loc.bonus.id) ?? 0) + loc.bonus.value);
     }
     return [...sum].map(([id, value]) => ({ id, value }));
   }
@@ -88,7 +93,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
    */
   async function settle(guild, members, p, t) {
     for (const loc of LOCATIONS) {
-      if (phase(guild, loc, t) === 'active') continue;
+      if (phase(guild, loc, t) === 'active' || isOff(guild, loc)) continue;
       if (!loc.tasks.every((task) => (p[task.id] ?? 0) >= needOf(task, members))) continue;
       const was = guild.groundsDone?.[loc.id] ?? null;
       // Renewed in time, the new 30 days start where the old ones end.
@@ -133,7 +138,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
    */
   async function apply(guild, members, playerId, adds, t) {
     const list = [...adds]
-      .filter(([task, add]) => add > 0 && phase(guild, PLACE.get(task), t) !== 'active')
+      .filter(([task, add]) => add > 0 && phase(guild, PLACE.get(task), t) !== 'active' && !isOff(guild, PLACE.get(task)))
       .map(([task, add]) => ({ task, add, need: needOf(TASKS.get(task), members) }));
     const accepted = new Map();
     if (!list.length) return { accepted, guild };
@@ -209,10 +214,12 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
         rev: revOf(guild, t),
         unit: UNIT,
         members,
+        ...(featureOff(guild, 'grounds') ? { off: true } : {}),
+        // What the owner switched off is left out, so a game from before the switches shows the rest.
         tiers: TIERS.map((tier) => ({
           id: tier.id,
           name: tier.name,
-          locations: tier.locations.map((loc) => {
+          locations: tier.locations.filter((loc) => !isOff(guild, loc)).map((loc) => {
             const state = phase(guild, loc, t);
             const until = state === 'open' ? 0 : untilOf(guild, loc);
             return {
@@ -228,7 +235,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
               tasks: loc.tasks.map((task) => taskOut(task, state === 'active')),
             };
           }),
-        })),
+        })).filter((tier) => tier.locations.length > 0),
       };
     },
 

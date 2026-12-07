@@ -17,6 +17,8 @@ public static class ModEntry
     private static ChatPanel? s_panel;
     private static SteamLobbyService? s_lobby;
     private static GameUiHook? s_hook;
+    private static ModifierTooltipHook? s_modifierLists;
+    private static bool s_modifierListsFailed;
     private static GuildService? s_guilds;
     private static bool s_failed;
     private static ActivityInfo? s_activity;
@@ -102,11 +104,13 @@ public static class ModEntry
                 return;
             }
 
-            IReadOnlyList<MemberInfo> party = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key);
+            // Each bonus only counts the mates from guilds where it is switched on, for the guild and for me.
+            IReadOnlyList<MemberInfo> party = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyXp);
+            IReadOnlyList<MemberInfo> fighters = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyCombat);
             Boost.Update(game, s_activity, component, party, s_guilds.LastSyncUtc);
-            Fight.Update(s_combat, party, s_guilds.LastSyncUtc, s_guilds.ServerNow);
+            Fight.Update(s_combat, fighters, s_guilds.LastSyncUtc, s_guilds.ServerNow);
             s_guilds.Party = party.Count > 0 || Boost.Active;
-            s_guilds.CombatParty = s_combat != null && party.Count > 0;
+            s_guilds.CombatParty = s_combat != null && fighters.Count > 0;
 
             if (s_sinceProfile >= 10)
             {
@@ -184,7 +188,7 @@ public static class ModEntry
                     {
                         Game? game = CurrentGame();
                         Grounds?.Tick(game);
-                        if (game != null && Grounds != null) s_groundsBonus.Update(game, s_guilds.Enabled ? Grounds.Bonuses : s_noBonuses);
+                        if (game != null && Grounds != null) s_groundsBonus.Update(game, s_guilds.AnyFeatureOn(Features.Grounds) ? Grounds.Bonuses : s_noBonuses);
                     }
                     catch (Exception e)
                     {
@@ -202,6 +206,21 @@ public static class ModEntry
                 // The native buttons depend on the game's internals; if they break, keep F8 chat working.
                 s_hook = null;
                 Log("Game UI hook disabled after error: " + e);
+            }
+            if (!s_modifierListsFailed)
+            {
+                try
+                {
+                    s_modifierLists ??= new ModifierTooltipHook(s_tree!);
+                    s_modifierLists.Tick(delta);
+                }
+                catch (Exception e)
+                {
+                    // Cosmetic: if the game's Modifiers lists change shape, stop annotating them and carry on.
+                    s_modifierLists = null;
+                    s_modifierListsFailed = true;
+                    Log("Guild bonuses in Modifiers lists disabled after error: " + e);
+                }
             }
             if (UiProbe.Requested) UiProbe.Tick(s_tree!);
             if (GameState.GameProbe.Requested) GameState.GameProbe.Tick(s_tree!);

@@ -27,7 +27,7 @@ internal sealed class PartyBoost
     public const double Percent = 0.05;
     private const double LeaseSeconds = 45;
 
-    private sealed class Source : INamedObject
+    private sealed class Source : INamedObject, IGuildBonusSource
     {
         public ILocalizedString DisplayName { get; } = new LocalizedString("Guild Party Bonus");
     }

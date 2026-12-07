@@ -5,6 +5,7 @@ $RepoRoot = Split-Path $PSScriptRoot -Parent
 $DataDirName = 'data_GamesByMalcs.Melvor2_windows_x86_64'
 $GameDllName = 'GamesByMalcs.Melvor2.dll'
 $LoaderDllName = 'Melvor2.ModLoader.dll'
+$LoaderDirName = 'data_Melvor2.ModLoader_windows_x86_64'
 
 function Get-GameDir {
     param([string]$GameDir)
@@ -28,3 +29,5 @@ function Backup-Saves {
     Copy-Item $saves $dest -Recurse -Force
     Write-Host "Saves backed up to $dest"
 }
+
+. "$PSScriptRoot\dist-template\loader-start.ps1"

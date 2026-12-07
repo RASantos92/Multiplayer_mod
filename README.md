@@ -142,6 +142,16 @@ If you want to talk about the mod with other players or report a bug, click **Jo
 - Messages are deleted after 14 days, and **Delete my guild data** removes yours straight away.
 - Needs version 0.6.1 or newer.
 
+**Switching features off**
+
+Guild Grounds, the Marketplace, the bonus XP for training together and the shared damage for fighting together are all optional.
+
+- **For yourself:** click **My features** at the bottom left of the Guild window and untick what you do not want. A feature you switch off is hidden and stops touching your game: with Guild Grounds off you get no bonuses and nothing you do is counted. It is saved on this PC, your guild mates are not affected, and you can switch it back on at any time.
+- **For a whole guild (owner only):** open the **Owner** tab and scroll to **Features**. Untick a feature and it is off for every member. Under Guild Grounds you can also switch off single locations.
+- Switching Guild Grounds or a location off pauses it: progress is kept and a finished place's bonus comes back when it is switched on again, but its 30 days keep running.
+- Switching the Marketplace off for a guild sends every listed item back to its seller.
+- With the Marketplace off for yourself, listings you already made stay up until you switch it back on and take them down. Anything on its way to you still arrives.
+
 ## How to chat
 
 Click the speech-bubble icon in the bottom bar (next to the music icon), or press **F8**.
