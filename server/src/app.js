@@ -3,6 +3,7 @@
 // { status, body }.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import { catalogue, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
 
@@ -233,6 +234,8 @@ const guildOut = (g, extra = {}) => ({
   description: g.description,
   ownerId: g.ownerId,
   createdAt: ms(g.createdAt),
+  // The switches the owner has turned off (see features.js).
+  featuresOff: offKeys(g),
   ...extra,
 });
 const statusOut = (s) =>
@@ -530,6 +533,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           name: guild.name,
           rank: rankOf(guild, member),
           marketRev: guild.marketRev ?? 0,
+          off: offKeys(guild),
           // The game takes the largest of each bonus over my guilds, so nothing counts twice.
           groundsRev: grounds.revOf(groundsOf[i], t),
           bonuses: grounds.bonusesOf(groundsOf[i], t),
@@ -682,11 +686,38 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         set.nameLower = set.name.toLowerCase();
       }
       if (body.description !== undefined) set.description = vDescription(body.description);
-      if (!Object.keys(set).length) throw bad('nothing_to_update', 'Send name and/or description');
-      const r = await store.updateGuild(ctx.gid, set);
-      if (r === 'dup') throw conflict('name_taken', 'A guild with that name already exists');
-      if (r === 'missing') throw notFound('guild_not_found', 'Guild not found');
-      return { guild: guildOut({ ...ctx.guild, ...set }, { rank: 'owner' }) };
+      const features = body.features !== undefined ? vFeatures(body.features) : null;
+      if (!Object.keys(set).length && !features) throw bad('nothing_to_update', 'Send name, description and/or features');
+      let guild = ctx.guild;
+      if (Object.keys(set).length) {
+        const r = await store.updateGuild(ctx.gid, set);
+        if (r === 'dup') throw conflict('name_taken', 'A guild with that name already exists');
+        if (r === 'missing') throw notFound('guild_not_found', 'Guild not found');
+        guild = { ...guild, ...set };
+      }
+      if (features) {
+        const after = await store.setFeatures(ctx.gid, features.off, features.on);
+        if (!after) throw notFound('guild_not_found', 'Guild not found');
+        const was = new Set(offKeys(ctx.guild));
+        const is = new Set(offKeys(after));
+        const changed = [...new Set([...was, ...is])].filter((key) => was.has(key) !== is.has(key));
+        // A closed marketplace holds nothing: every listed item goes back to its seller. Done on every
+        // request that turns it off, so an owner can repeat one that failed part-way.
+        if (features.off.includes('market')) {
+          await market.closeListings({ guildId: ctx.gid }, 'market_closed');
+          await store.deleteOffers({ guildId: ctx.gid });
+        }
+        // Games reload a page when its number moves.
+        if (changed.includes('market')) await store.bumpMarket(ctx.gid);
+        if (changed.some((key) => key === 'grounds' || key.startsWith('grounds:'))) await store.bumpGrounds(ctx.gid);
+        guild = { ...guild, featuresOff: offKeys(after) };
+      }
+      return { guild: guildOut(guild, { rank: 'owner' }) };
+    },
+
+    /** Everything an owner can switch, for the mod's settings pages. */
+    async features() {
+      return { features: catalogue() };
     },
 
     async disband({ me, params }) {
@@ -881,6 +912,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['POST', 'admin/find-player', h.adminFindPlayer, { auth: false }],
     ['POST', 'admin/stats', h.adminStats, { auth: false }],
     ['GET', 'me', h.me],
+    ['GET', 'features', h.features],
     ['POST', 'testers', h.setTesters],
     ['POST', 'testers/messages', h.postTesterMessage],
     ['DELETE', 'me', h.deleteMe],

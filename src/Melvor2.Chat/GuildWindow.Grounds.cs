@@ -71,9 +71,14 @@ internal sealed partial class GuildWindow
         grounds.Load(guild.Id);
         _numbers.Clear();
 
-        if (!grounds.Tiers.TryGetValue(guild.Id, out List<GroundsTier>? tiers) || tiers.Count == 0)
+        if (!grounds.Tiers.TryGetValue(guild.Id, out List<GroundsTier>? tiers))
         {
             _page.AddChild(Text("Loading..."));
+            return;
+        }
+        if (tiers.Count == 0)
+        {
+            _page.AddChild(Text("The guild owner has switched every location off."));
             return;
         }
 

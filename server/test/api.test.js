@@ -1137,3 +1137,37 @@ test('tester chat: opt in to read and write, opt out to stop, and guild chat sta
   await ok(bob, 'DELETE', '/me');
   assert.ok(!heard(await sync(ann)).some((m) => m.startsWith('Bob:')));
 });
+
+test('feature switches: owner only, validated, shown wherever the guild is', async () => {
+  const { owner, officer, member, guild } = await trio();
+  const path = `/guilds/${guild.id}`;
+  const offOf = async (p) => (await ok(p, 'POST', '/sync', {})).guilds.find((x) => x.id === guild.id).off;
+
+  const { features } = await ok(member, 'GET', '/features');
+  assert.deepEqual(features.map((f) => f.id), ['grounds', 'market', 'partyXp', 'partyCombat']);
+  assert.equal(features[0].parts.length, 35);
+  assert.deepEqual(features[0].parts[0], { id: 'gatehouse', name: 'Gatehouse', group: 'Perimeter' });
+  assert.deepEqual(await offOf(member), []);
+  assert.deepEqual((await ok(member, 'GET', path)).guild.featuresOff, []);
+
+  for (const p of [officer, member]) await fails(403, 'forbidden', p, 'PATCH', path, { features: { market: false } });
+  await fails(400, 'invalid_feature', owner, 'PATCH', path, { features: { nope: false } });
+  await fails(400, 'invalid_feature', owner, 'PATCH', path, { features: { 'grounds:nowhere': false } });
+  await fails(400, 'invalid_feature', owner, 'PATCH', path, { features: { market: 'no' } });
+  await fails(400, 'invalid_feature', owner, 'PATCH', path, { features: {} });
+  await fails(400, 'invalid_feature', owner, 'PATCH', path, { features: ['market'] });
+  assert.deepEqual(await offOf(owner), []); // a refused request changes nothing
+
+  const patched = await ok(owner, 'PATCH', path, { features: { market: false, 'grounds:moat': false, partyXp: false } });
+  assert.deepEqual([...patched.guild.featuresOff].sort(), ['grounds:moat', 'market', 'partyXp']);
+  assert.deepEqual([...(await offOf(member))].sort(), ['grounds:moat', 'market', 'partyXp']);
+  assert.deepEqual([...(await ok(member, 'GET', '/me')).guilds.find((x) => x.id === guild.id).featuresOff].sort(), ['grounds:moat', 'market', 'partyXp']);
+
+  // Switches are independent, and saving one twice changes nothing. Name and switches can go together.
+  const newName = uniq('Switched');
+  const again = await ok(owner, 'PATCH', path, { name: newName, features: { market: true, partyXp: false, partyCombat: false } });
+  assert.equal(again.guild.name, newName);
+  assert.deepEqual([...again.guild.featuresOff].sort(), ['grounds:moat', 'partyCombat', 'partyXp']);
+  await ok(owner, 'PATCH', path, { features: { 'grounds:moat': true, partyXp: true, partyCombat: true } });
+  assert.deepEqual(await offOf(member), []);
+});

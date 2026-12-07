@@ -21,7 +21,7 @@ namespace Melvor2.Chat;
 /// </summary>
 internal sealed partial class GuildWindow
 {
-    private enum Mode { Empty, Guild, Create, Find, Profile }
+    private enum Mode { Empty, Guild, Create, Find, Profile, Options }
 
     private readonly GameView _gameView;
     private readonly GuildService _service;
@@ -40,6 +40,8 @@ internal sealed partial class GuildWindow
     private bool _rebuildPending;
     private double _sinceDetail;
     private string _testerCode = "";
+    /// <summary>The owner unticked the Marketplace and is being asked to confirm, because items are returned.</summary>
+    private bool _marketOffAsk;
 
     // Text typed into forms survives list rebuilds.
     private string _createName = "";
@@ -186,6 +188,7 @@ internal sealed partial class GuildWindow
 
     public void Close()
     {
+        HideItemTip();
         if (GodotObject.IsInstanceValid(_backdrop)) _backdrop.Visible = false;
     }
 
@@ -261,6 +264,7 @@ internal sealed partial class GuildWindow
         {
             _guildId = guildId;
             _manage = false;
+            _marketOffAsk = false;
             GuildInfo? guild = _service.Find(guildId);
             _settingsName = guild?.Name ?? "";
             _settingsDescription = guild?.Description ?? "";
@@ -359,6 +363,11 @@ internal sealed partial class GuildWindow
             : "Adds a \"Testers and bug reports\" channel to the chat window (F8), shared by everyone who joins it, in any guild or none. "
               + "Use it to talk about the mod and report bugs. Others see what you write there with your Steam name. "
               + "Messages are deleted after 14 days. You can leave at any time.";
+        Button mine = Action("My features", "TexturedButton8x", () => { _mode = Mode.Options; Rebuild(); });
+        mine.TooltipText = "Switch off the parts of the mod you do not want, such as Guild Grounds or the Marketplace. Only for you.";
+        mine.ToggleMode = true;
+        mine.ButtonPressed = _mode == Mode.Options;
+        _leftFooter.AddChild(mine);
         _leftFooter.AddChild(testers);
         _leftFooter.AddChild(Confirm("Delete my guild data", "TexturedButtonCancel8x", _service.DeleteMyData));
     }
@@ -386,8 +395,16 @@ internal sealed partial class GuildWindow
             case Mode.Profile when guild != null && _profileMember != null:
                 BuildProfile(guild);
                 break;
+            case Mode.Options:
+                BuildOptions();
+                break;
             case Mode.Guild when guild != null:
                 _manageButton.Text = guild.Rank == "owner" ? "Owner" : "Manage";
+                // A tab only shows while its feature is on, for this guild and for me.
+                _marketButton.Visible = _service.FeatureOn(guild.Id, Features.Market);
+                _groundsButton.Visible = _service.FeatureOn(guild.Id, Features.Grounds);
+                if (!_marketButton.Visible) _market = _selling = false;
+                if (!_groundsButton.Visible) _grounds = false;
                 _membersButton.SetPressedNoSignal(!_manage && !_market && !_grounds);
                 _manageButton.SetPressedNoSignal(_manage);
                 _marketButton.SetPressedNoSignal(_market);
@@ -514,6 +531,95 @@ internal sealed partial class GuildWindow
         _page.AddChild(Row(
             Action("Save", "TexturedActionButtonGreen8x", () => _service.Update(id, _settingsName.Trim(), _settingsDescription.Trim())),
             Confirm("Disband guild", "TexturedButtonCancel8x", () => _service.Disband(id))));
+
+        BuildGuildFeatures(guild);
+    }
+
+    /// <summary>Owner only: the parts of the mod this guild uses (see Features).</summary>
+    private void BuildGuildFeatures(GuildInfo guild)
+    {
+        string id = guild.Id;
+        _page.AddChild(new HSeparator());
+        _page.AddChild(Heading("Features"));
+        if (_service.Catalogue.Count == 0)
+        {
+            _page.AddChild(Text("The guild server cannot switch features yet."));
+            return;
+        }
+        _page.AddChild(Text("Untick what this guild does not want. It is then off for every member. "
+            + "Members can also switch things off just for themselves, under \"My features\"."));
+
+        foreach (GuildFeature feature in _service.Catalogue)
+        {
+            GuildFeature shown = feature;
+            bool on = _service.GuildAllows(id, feature.Id);
+            _page.AddChild(Check(feature.Name, on, value =>
+            {
+                // Closing the marketplace sends items back, so it asks first.
+                if (shown.Id == Features.Market && !value)
+                {
+                    _marketOffAsk = true;
+                    RebuildMarket();
+                    return;
+                }
+                _service.SetFeature(id, shown.Id, shown.Name, value);
+            }));
+            if (feature.Text.Length > 0) _page.AddChild(Hint(feature.Text));
+
+            if (feature.Id == Features.Market && on && _marketOffAsk)
+            {
+                _page.AddChild(Row(
+                    Grow(Text("Every item listed in this guild goes back to its seller, and open offers are removed.")),
+                    Action("Turn it off", "TexturedButtonCancel8x", () =>
+                    {
+                        _marketOffAsk = false;
+                        _service.SetFeature(id, shown.Id, shown.Name, false);
+                    }),
+                    Action("Keep it on", "TexturedButton8x", () => { _marketOffAsk = false; RebuildMarket(); })));
+            }
+
+            if (feature.Parts.Count == 0 || !on) continue;
+            string key = "feature:" + feature.Id;
+            bool open = _groundsOpen.GetValueOrDefault(key);
+            int off = feature.Parts.Count(part => !_service.GuildAllows(id, Features.Part(feature.Id, part.Id)));
+            _page.AddChild(Fold(open, feature.PartsName + (off == 0 ? "  (all on)" : "  (" + off + " off)"), 15, key));
+            if (!open) continue;
+            foreach (IGrouping<string, FeaturePart> group in feature.Parts.GroupBy(part => part.Group))
+            {
+                if (group.Key.Length > 0) _page.AddChild(Hint(group.Key));
+                var grid = new GridContainer { Columns = 3 };
+                grid.AddThemeConstantOverride("h_separation", 12);
+                foreach (FeaturePart part in group)
+                {
+                    string partKey = Features.Part(feature.Id, part.Id);
+                    string partName = part.Name;
+                    Button box = Check(part.Name, _service.GuildAllows(id, partKey), value => _service.SetFeature(id, partKey, partName, value));
+                    box.CustomMinimumSize = new Vector2(190, 28);
+                    grid.AddChild(box);
+                }
+                _page.AddChild(grid);
+            }
+        }
+    }
+
+    /// <summary>The parts of the mod I use myself, whatever my guilds allow (see Features).</summary>
+    private void BuildOptions()
+    {
+        _page.AddChild(Heading("My features"));
+        _page.AddChild(Text("Untick the parts of the mod you do not want. This is only for you, on this PC: "
+            + "your guilds and guild mates are not affected, and you can switch anything back on at any time."));
+        foreach (Feature feature in Features.All)
+        {
+            string id = feature.Id;
+            _page.AddChild(Check(feature.Name, !_service.Mine.IsOff(id), value =>
+            {
+                _service.Mine.Set(id, value);
+                RebuildMarket();
+            }));
+            _page.AddChild(Hint(feature.Hint));
+            List<string> closed = _service.Guilds.Where(g => !_service.GuildAllows(g.Id, id)).Select(g => g.Name).ToList();
+            if (closed.Count > 0) _page.AddChild(Hint("Switched off by the owner in: " + string.Join(", ", closed) + "."));
+        }
     }
 
     private void BuildCreate()
@@ -918,6 +1024,30 @@ internal sealed partial class GuildWindow
             button.Text = "Click again to confirm";
         });
         return button;
+    }
+
+    /// <summary>A tick box. `onChanged` gets the new state.</summary>
+    private static CheckBox Check(string text, bool on, Action<bool> onChanged)
+    {
+        var box = new CheckBox
+        {
+            Text = text,
+            ButtonPressed = on,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+            FocusMode = Control.FocusModeEnum.None,
+            AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+        };
+        box.Toggled += value => onChanged(value);
+        return box;
+    }
+
+    /// <summary>Smaller, dimmer text under a setting.</summary>
+    private static Label Hint(string text)
+    {
+        Label label = Text(text);
+        label.Modulate = new Color(1, 1, 1, 0.65f);
+        label.AddThemeFontSizeOverride("font_size", 13);
+        return label;
     }
 
     private static LineEdit Input(string text, string placeholder, int maxLength, Action<string> onChanged)

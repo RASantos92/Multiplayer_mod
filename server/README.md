@@ -99,9 +99,9 @@ Errors always look like this, with a suitable HTTP status:
 
 | Status | Codes |
 | --- | --- |
-| 400 | `invalid_json`, `invalid_steam_id`, `invalid_key`, `invalid_name`, `invalid_guild_name`, `invalid_description`, `invalid_message`, `invalid_status`, `invalid_profile`, `invalid_cursor`, `invalid_rank`, `invalid_target`, `invalid_body`, `invalid_query`, `nothing_to_update` |
+| 400 | `invalid_json`, `invalid_steam_id`, `invalid_key`, `invalid_name`, `invalid_guild_name`, `invalid_description`, `invalid_message`, `invalid_status`, `invalid_profile`, `invalid_cursor`, `invalid_rank`, `invalid_target`, `invalid_body`, `invalid_query`, `invalid_feature`, `nothing_to_update` |
 | 401 | `unauthorized` (unknown Steam ID or wrong key; register, then retry) |
-| 403 | `not_member`, `forbidden` |
+| 403 | `not_member`, `forbidden`, `feature_off` |
 | 404 | `not_found`, `guild_not_found`, `player_not_found`, `member_not_found`, `request_not_found`, `invite_not_found` |
 | 405 | `method_not_allowed` |
 | 409 | `steam_id_claimed`, `name_taken`, `already_member`, `guild_limit`, `guild_full`, `too_many_pending`, `owner_cannot_leave`, `owns_guild`, `not_a_join_request`, `conflict` |
@@ -196,10 +196,27 @@ A game id is `<Namespace>:<LocalId>`, where each part starts with an upper-case 
 | `POST /guilds` | anyone | `{name, description?}` | `201 {guild}`. The caller becomes owner. |
 | `GET /guilds/search?q=` | anyone | | `{guilds: [{..., memberCount}]}`, up to 20, name contains `q` (case-insensitive). An empty `q` lists the first 20. `ownerId` is left out. |
 | `GET /guilds/:id` | anyone | | `{guild: {..., memberCount, myRank, myPending}, members: [{id, name, rank, joinedAt, lastSeen, status}]}`. Non-members get an empty `members` list and no `ownerId`: who is in a guild is only shown to its members. Officers and the owner also get `requests` and `invites`: `[{playerId, name, by, at}]`. |
-| `PATCH /guilds/:id` | owner | `{name?, description?}` | `{guild}` |
+| `PATCH /guilds/:id` | owner | `{name?, description?, features?}` | `{guild}`. `features` switches parts of the mod on or off for the guild: see "Feature switches". |
 | `DELETE /guilds/:id` | owner | | Disbands: removes the guild, members, requests, invites and messages. |
 | `GET /guilds/:id/messages` | members | | `{messages}`: the latest 50, oldest first. |
 | `POST /guilds/:id/messages` | members | `{body}` | `201 {message}` |
+
+### Feature switches
+
+A guild's owner can switch parts of the mod off for the whole guild. The list lives in `src/features.js`: `grounds` (Guild Grounds), `market` (Marketplace), `partyXp` (Train together) and `partyCombat` (Fight together). A feature can have parts with their own switch, written `feature:part`; every Guild Grounds location is one, for example `grounds:moat`.
+
+| Method and path | Who | Body | Result |
+| --- | --- | --- | --- |
+| `GET /features` | anyone | | `{features: [{id, name, text, partsName?, parts?: [{id, name, group}]}]}`: everything that can be switched, for the mod's settings page. |
+| `PATCH /guilds/:id` | owner | `{features: {"<key>": true or false}}` | `{guild}`. `true` is on. Only the keys sent change. An unknown key is `400 invalid_feature` and nothing is saved. |
+
+Only what is off is stored, so a guild has everything on until its owner says otherwise, including features added later. A guild is sent with `featuresOff: [keys]` wherever it appears (`/me`, `GET /guilds/:id`, search), and each guild in the `/sync` reply has `off: [keys]`.
+
+- **`market` off:** every listing in the guild ends and its items go back to the seller as a `return` claim with reason `market_closed`; open offers are removed. `GET /guilds/:id/market` answers with empty lists and `off: true`; listing, buying and offering answer `403 feature_off`. Taking a listing down, withdrawing an offer and confirming or failing a claim keep working, so nothing in progress is stranded.
+- **`grounds` off, or one location off:** paused. It gives no bonus, takes no counts or donations (a donation is answered with `accepted: 0`, so the game puts the items back) and cannot finish. Progress and a running bonus are kept and count again once it is back on; the days of a bonus keep running meanwhile. Locations that are off are left out of `GET /guilds/:id/grounds`; with `grounds` off the reply has no tiers and `off: true`.
+- **`partyXp`, `partyCombat`:** the server only stores these. Each game leaves out the guild mates of a guild that has them off when it works out its own bonus.
+
+A switch that changes moves the guild's `marketRev` or `groundsRev`, so open games reload. Games from before the switches ignore the new fields and see an empty marketplace or fewer locations.
 
 ### Guild Grounds (mod v0.7)
 
@@ -261,7 +278,7 @@ Database `melvor2guilds` (or `MONGODB_DB`). Indexes are created on the first req
 | Collection | Fields | Indexes |
 | --- | --- | --- |
 | `players` | `_id` (Steam ID), `name`, `keyHash`, `createdAt`, `lastSeen`, `status {skill, level, at, action? {entity, target, area?, name}}`, `profile? {skills [{id, level}], gear [{slot, item, qty}], updatedAt}` | |
-| `guilds` | `name`, `nameLower`, `description`, `ownerId`, `createdAt` | unique `nameLower`; `ownerId` |
+| `guilds` | `name`, `nameLower`, `description`, `ownerId`, `createdAt`, `featuresOff?` (switch keys), `marketRev?`, `groundsRev?`, `groundsDone?`, `groundsPooled?` | unique `nameLower`; `ownerId` |
 | `members` | `guildId`, `playerId`, `rank`, `joinedAt` | unique `guildId + playerId`; `playerId` |
 | `requests` | `guildId`, `playerId`, `kind` (`request` or `invite`), `by`, `at` | unique `guildId + playerId`; `playerId + kind` |
 | `messages` | `guildId`, `playerId`, `name`, `body`, `at` | `guildId + at`; `playerId`; `at` expiring after 14 days |

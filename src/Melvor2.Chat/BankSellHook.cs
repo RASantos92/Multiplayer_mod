@@ -110,7 +110,7 @@ internal sealed class BankSellHook
         if (_button == null || _sellOptions == null || !GodotObject.IsInstanceValid(_button) || !GodotObject.IsInstanceValid(_sellOptions)) return;
         try
         {
-            BankItem? item = _sellOptions.Visible && _guilds.Enabled && _guilds.Guilds.Count > 0 ? Selected() : null;
+            BankItem? item = _sellOptions.Visible && _guilds.AnyFeatureOn(Features.Market) ? Selected() : null;
             _button.Visible = item != null;
             if (item == null) return;
             string? blocked = MarketService.WhyNotSellable(item);
