@@ -11,12 +11,14 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.7.2";
+    public const string Version = "0.7.3";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
     private static SteamLobbyService? s_lobby;
     private static GameUiHook? s_hook;
+    private static ModifierTooltipHook? s_modifierLists;
+    private static bool s_modifierListsFailed;
     private static GuildService? s_guilds;
     private static bool s_failed;
     private static ActivityInfo? s_activity;
@@ -202,6 +204,21 @@ public static class ModEntry
                 // The native buttons depend on the game's internals; if they break, keep F8 chat working.
                 s_hook = null;
                 Log("Game UI hook disabled after error: " + e);
+            }
+            if (!s_modifierListsFailed)
+            {
+                try
+                {
+                    s_modifierLists ??= new ModifierTooltipHook(s_tree!);
+                    s_modifierLists.Tick(delta);
+                }
+                catch (Exception e)
+                {
+                    // Cosmetic: if the game's Modifiers lists change shape, stop annotating them and carry on.
+                    s_modifierLists = null;
+                    s_modifierListsFailed = true;
+                    Log("Guild bonuses in Modifiers lists disabled after error: " + e);
+                }
             }
             if (UiProbe.Requested) UiProbe.Tick(s_tree!);
             if (GameState.GameProbe.Requested) GameState.GameProbe.Tick(s_tree!);

@@ -19,11 +19,16 @@
   $patched = [IO.File]::ReadAllText($dll, [Text.Encoding]::GetEncoding(28591)).Contains('Melvor2ModBootstrap')
   "Game running now:   $([bool](Get-Process Melvor2 -ErrorAction SilentlyContinue))"
   "Game DLL patched:   $patched   (changed $((Get-Item $dll).LastWriteTime))"
-  foreach ($f in "$data\GamesByMalcs.Melvor2.dll.orig", "$data\Melvor2.ModLoader.dll", "$game\mods\Melvor2.Chat.dll", "$game\override.cfg") {
+  "Game DLL signature: $((Get-AuthenticodeSignature $dll).Status)   (Valid = untouched; Windows Smart App Control refuses a patched one)"
+  $cfg = Join-Path $game 'override.cfg'
+  $start = if ((Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match 'assembly_name="([^"]+)"')) { $Matches[1] } else { 'the game itself' }
+  "Game is started by: $start"
+  foreach ($f in "$game\data_Melvor2.ModLoader_windows_x86_64\Melvor2.ModLoader.dll", "$data\GamesByMalcs.Melvor2.dll.orig", "$data\Melvor2.ModLoader.dll", "$game\mods\Melvor2.Chat.dll", "$game\override.cfg") {
     $i = Get-Item $f -ErrorAction SilentlyContinue
     $v = if ($i -and $i.Extension -eq '.dll' -and $i.VersionInfo.FileVersion) { "v$($i.VersionInfo.FileVersion)  " } else { '' }
     $s = if ($i) { "yes  $v(changed $($i.LastWriteTime))" } else { 'no' }
-    "{0,-28} {1}" -f (Split-Path $f -Leaf), $s
+    $n = if ($f -like '*data_Melvor2.ModLoader*') { 'Loader (own folder)' } elseif ($f -like '*ModLoader.dll') { 'Loader (old place)' } else { Split-Path $f -Leaf }
+    "{0,-29} {1}" -f $n, $s
   }
   $log = Join-Path $env:APPDATA 'Games By Malcs\Melvor Idle 2\logs\godot.log'
   if (Test-Path $log) {
@@ -36,6 +41,8 @@
     '--- last lines of the game log ---'
     Get-Content $log -Tail 8 | ForEach-Object { $t = $_.Replace($env:USERPROFILE, '~'); $t.Substring(0, [Math]::Min(300, $t.Length)) }
   } else { 'Game log: not found' }
+  $note = Join-Path $game 'Melvor2.ModLoader.log'
+  if (Test-Path $note) { '--- loader start-up problems ---'; Get-Content $note -Tail 6 | ForEach-Object { $t = $_.Replace($env:USERPROFILE, '~'); $t.Substring(0, [Math]::Min(400, $t.Length)) } }
   '--- other things in the game folder ---'
   $acf = Get-ChildItem (Join-Path (Split-Path (Split-Path $game)) 'appmanifest_*.acf') -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw) -match '"Melvor Idle 2"' } | Select-Object -First 1
   if ($acf -and ((Get-Content $acf.FullName -Raw) -match '"buildid"\s+"(\d+)"')) { "Steam game build:   $($Matches[1])" }
