@@ -162,10 +162,14 @@ internal sealed class GroundsService
         });
     }
 
-    /// <summary>Remembers which counters the tasks need, so counting also works before the tab is opened.</summary>
+    /// <summary>
+    /// Remembers which counters the tasks need, so counting also works before the tab is opened. Only ever
+    /// added to: a guild whose owner switched locations off lists fewer tasks, and another guild of mine may
+    /// still want those counters.
+    /// </summary>
     private void NoteWanted(List<GroundsTier> tiers)
     {
-        var wanted = new Dictionary<string, HashSet<string>?>();
+        var wanted = _wanted.ToDictionary(w => w.Key, w => w.Value == null ? null : new HashSet<string>(w.Value));
         foreach (GroundsTask task in tiers.SelectMany(t => t.Locations).SelectMany(l => l.Tasks))
         {
             if (task.Stat.Length == 0) continue;
@@ -182,11 +186,12 @@ internal sealed class GroundsService
 
     private void OnSynced(JsonElement body)
     {
-        // The task list is the same for every guild; fetch it once a session so counting knows what to watch.
+        // Fetch the task lists once a session so counting knows what to watch. Every guild is asked: one whose
+        // owner switched locations off lists fewer tasks than another.
         if (!_askedForTasks && _guilds.Guilds.Count > 0)
         {
             _askedForTasks = true;
-            Load(_guilds.Guilds[0].Id, force: true);
+            foreach (GuildInfo mine in _guilds.Guilds) Load(mine.Id, force: true);
         }
 
         var best = new Dictionary<string, long>();
@@ -220,7 +225,7 @@ internal sealed class GroundsService
     /// <summary>Adds the waiting batch of counts to a sync request.</summary>
     private void WriteSync(Utf8JsonWriter w)
     {
-        if (_batch == null && Any(_unsent) && _guilds.Guilds.Count > 0)
+        if (_batch == null && Any(_unsent) && _guilds.AnyFeatureOn(Features.Grounds))
         {
             // Move what fits into a new numbered batch; the rest waits for the next one.
             _batch = new Dictionary<string, Dictionary<string, long>>();
@@ -262,7 +267,17 @@ internal sealed class GroundsService
         last.Xp = xp;
 
         bool changed = false;
-        bool inGuild = _guilds.Enabled && _guilds.Guilds.Count > 0;
+        // Counted for nobody while outside a guild, or while Guild Grounds are off for me or for all my guilds.
+        // The readings above still move, so nothing done in that time is credited later.
+        bool inGuild = _guilds.AnyFeatureOn(Features.Grounds);
+        // Only once my guilds are known: counts saved from the last session wait in _unsent, and at start-up
+        // (or with the server unreachable) the guild list is still empty, which is not the same as switched off.
+        bool guildsKnown = _guilds.Enabled && _guilds.Guilds.Count > 0;
+        if (guildsKnown && !inGuild && _batch == null && Any(_unsent))
+        {
+            _unsent.Clear();
+            changed = true;
+        }
         foreach ((string stat, HashSet<string>? only) in _wanted)
         {
             Dictionary<string, long>? now = GroundsCounter.Read(game, stat);

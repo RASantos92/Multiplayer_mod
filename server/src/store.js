@@ -124,6 +124,16 @@ export function createStore(db) {
         throw e;
       }
     },
+    /**
+     * Switches features off (`off`) and back on (`on`), both lists of keys. Returns the guild afterwards,
+     * or null if it is gone.
+     */
+    setFeatures: (id, off, on) =>
+      guilds.findOneAndUpdate(
+        { _id: id },
+        [{ $set: { featuresOff: { $setUnion: [{ $setDifference: [{ $ifNull: ['$featuresOff', []] }, { $literal: on }] }, { $literal: off }] } } }],
+        { returnDocument: 'after' },
+      ),
     /** Atomic ownership swap; false if `from` is no longer the owner. */
     async setOwner(id, from, to) {
       const r = await guilds.updateOne({ _id: id, ownerId: from }, { $set: { ownerId: to } });

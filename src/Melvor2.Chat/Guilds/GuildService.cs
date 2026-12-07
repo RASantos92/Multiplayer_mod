@@ -138,6 +138,16 @@ internal sealed class GuildService
     public Dictionary<string, List<PendingInfo>> SentInvites { get; } = new();
     public Dictionary<string, List<ChatLine>> Lines { get; } = new();
 
+    /// <summary>The features I switched off for myself, on this PC.</summary>
+    public FeatureSettings Mine { get; } = new();
+
+    /// <summary>What a guild owner can switch, as the server lists it. Empty until loaded, or on an older server.</summary>
+    public List<GuildFeature> Catalogue { get; } = new();
+
+    /// <summary>The switches each guild's owner has turned off, by guild id.</summary>
+    private readonly Dictionary<string, HashSet<string>> _guildOff = new();
+    private bool _askedForCatalogue;
+
     /// <summary>Set by the UI: true while the guild window or a guild chat channel is on screen.</summary>
     public bool Active { get; set; }
 
@@ -240,12 +250,79 @@ internal sealed class GuildService
         return false;
     }
 
-    /// <summary>The online guild mates doing exactly this action (each once, at most MaxPartners).</summary>
-    public List<MemberInfo> FindParty(string actionKey)
+    // ---- Optional features (see Features) ----
+
+    /// <summary>False when the guild's owner switched this off. `key` is a feature id or one of its parts.</summary>
+    public bool GuildAllows(string guildId, string key)
+    {
+        if (!_guildOff.TryGetValue(guildId, out HashSet<string>? off)) return true;
+        int colon = key.IndexOf(':');
+        return !off.Contains(key) && (colon < 0 || !off.Contains(key[..colon]));
+    }
+
+    /// <summary>True when this feature runs for me in this guild: the owner allows it and I have not switched it off.</summary>
+    public bool FeatureOn(string guildId, string feature) => !Mine.IsOff(feature) && GuildAllows(guildId, feature);
+
+    /// <summary>True when this feature runs for me in at least one of my guilds.</summary>
+    public bool AnyFeatureOn(string feature) => Enabled && !Mine.IsOff(feature) && Guilds.Any(g => GuildAllows(g.Id, feature));
+
+    /// <summary>Owner only: switches a feature, or one part of it, on or off for the whole guild.</summary>
+    public void SetFeature(string guildId, string key, string name, bool on)
+    {
+        string body = Json.Obj(w =>
+        {
+            w.WriteStartObject("features");
+            w.WriteBoolean(key, on);
+            w.WriteEndObject();
+        });
+        // A refused switch redraws the page, so the box goes back to what the guild really has.
+        Run("PATCH", $"/guilds/{guildId}", body, name + (on ? " is on for this guild." : " is off for this guild."), null,
+            ok => { if (!ok) Changed?.Invoke(); });
+    }
+
+    private void ReadGuildOff(string guildId, JsonElement guild, string field)
+    {
+        var off = new HashSet<string>();
+        foreach (JsonElement key in guild.Items(field))
+        {
+            if (key.ValueKind == JsonValueKind.String) off.Add(key.GetString() ?? "");
+        }
+        _guildOff[guildId] = off;
+    }
+
+    private void LoadCatalogue()
+    {
+        if (_askedForCatalogue) return;
+        _askedForCatalogue = true;
+        GuildApi.Get("/features", result =>
+        {
+            // A server from before the switches answers 404: owners are told it cannot do this yet.
+            if (!result.Ok)
+            {
+                if (result.Status == 0) _askedForCatalogue = false;
+                return;
+            }
+            Catalogue.Clear();
+            foreach (JsonElement f in result.Body.Items("features"))
+            {
+                Catalogue.Add(new GuildFeature(f.Str("id"), f.Str("name"), f.Str("text"), f.Str("partsName", "Parts"),
+                    f.Items("parts").Select(p => new FeaturePart(p.Str("id"), p.Str("name"), p.Str("group"))).ToList()));
+            }
+            _signature = "";
+            RaiseIfChanged();
+        });
+    }
+
+    /// <summary>
+    /// The online guild mates doing exactly this action (each once, at most MaxPartners), from the guilds where
+    /// `feature` is on for me.
+    /// </summary>
+    public List<MemberInfo> FindParty(string actionKey, string feature)
     {
         var party = new List<MemberInfo>();
-        foreach (List<MemberInfo> members in Members.Values)
+        foreach ((string guildId, List<MemberInfo> members) in Members)
         {
+            if (!FeatureOn(guildId, feature)) continue;
             foreach (MemberInfo member in members)
             {
                 if (party.Count >= MaxPartners) return party;
@@ -525,11 +602,14 @@ internal sealed class GuildService
             foreach (JsonElement g in result.Body.Items("guilds"))
             {
                 Guilds.Add(new GuildInfo(g.Str("id"), g.Str("name"), g.Str("description"), g.Str("ownerId"), g.Str("rank")));
+                ReadGuildOff(g.Str("id"), g, "featuresOff");
             }
+            LoadCatalogue();
             MyRequests.Clear();
             foreach (JsonElement r in result.Body.Items("requests")) MyRequests.Add((r.Str("guildId"), r.Str("guildName")));
             ReadInvites(result.Body);
 
+            foreach (string gone in _guildOff.Keys.Where(id => Find(id) == null).ToList()) _guildOff.Remove(gone);
             foreach (string gone in Members.Keys.Where(id => Find(id) == null).ToList())
             {
                 Members.Remove(gone);
@@ -620,6 +700,7 @@ internal sealed class GuildService
                 seen.Add(id);
                 GuildInfo? known = Find(id);
                 if (known == null || known.Rank != g.Str("rank") || known.Name != g.Str("name")) membershipChanged = true;
+                ReadGuildOff(id, g, "off");
 
                 Members[id] = g.Items("members").Select(m =>
                 {
@@ -692,9 +773,11 @@ internal sealed class GuildService
             }
             if (JoinRequests.TryGetValue(g.Id, out List<PendingInfo>? requests)) sb.Append('R').AppendJoin(',', requests.Select(r => r.PlayerId + r.Name));
             if (SentInvites.TryGetValue(g.Id, out List<PendingInfo>? invites)) sb.Append('I').AppendJoin(',', invites.Select(r => r.PlayerId + r.Name));
+            if (_guildOff.TryGetValue(g.Id, out HashSet<string>? off)) sb.Append('F').AppendJoin(',', off.OrderBy(k => k, StringComparer.Ordinal));
             sb.Append('\n');
         }
         sb.Append("testers:").Append(Testers);
+        sb.Append("features:").Append(Catalogue.Count);
         sb.Append("inv:").AppendJoin(',', Invites.Select(i => i.GuildId));
         sb.Append("req:").AppendJoin(',', MyRequests.Select(r => r.GuildId));
 

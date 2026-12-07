@@ -295,3 +295,37 @@ test('a purchase cancelled while it is being confirmed does not pay the seller',
     }
   }
 });
+
+test('a marketplace switched off returns what is listed and takes no trades until it is back on', async () => {
+  const { seller: owner, buyer, other, guild, m, g } = await market();
+  const rev = async () => (await ok(other, 'POST', '/sync', {})).guilds.find((x) => x.id === guild.id).marketRev;
+  const mine = (await ok(buyer, 'POST', m, logs({ qty: 4 }))).listing;
+  const theirs = (await ok(owner, 'POST', m, logs({ qty: 9 }))).listing;
+  await ok(other, 'POST', `${m}/${mine.id}/offers`, { qty: 1, price: 9 });
+  // Bought but not yet paid for: the buyer can still finish it.
+  const { claim } = await ok(other, 'POST', `${m}/${theirs.id}/buy`, { qty: 2, price: 10 });
+  const before = await rev();
+
+  await ok(owner, 'PATCH', g, { features: { market: false } });
+  assert.ok((await rev()) > before);
+  assert.deepEqual((await claimsOf(buyer)).map((c) => [c.kind, c.qty, c.reason]), [['return', 4, 'market_closed']]);
+  assert.deepEqual((await claimsOf(owner)).map((c) => [c.kind, c.qty, c.reason]), [['return', 7, 'market_closed']]);
+
+  const closed = await ok(buyer, 'GET', m);
+  assert.deepEqual([closed.off, closed.listings, closed.offers], [true, [], []]);
+  await fails(403, 'feature_off', buyer, 'POST', m, logs());
+  await fails(403, 'feature_off', other, 'POST', `${m}/${theirs.id}/buy`, { qty: 1, price: 10 });
+  await fails(403, 'feature_off', other, 'POST', `${m}/${theirs.id}/offers`, { qty: 1, price: 9 });
+
+  // What was already under way still completes.
+  await ok(other, 'POST', `/claims/${claim.id}/confirm`);
+  assert.deepEqual((await claimsOf(owner)).map((c) => c.kind).sort(), ['payout', 'return']);
+  const [back] = await claimsOf(buyer);
+  await ok(buyer, 'POST', `/claims/${back.id}/confirm`);
+
+  await ok(owner, 'PATCH', g, { features: { market: true } });
+  const open = await ok(buyer, 'GET', m);
+  assert.deepEqual([open.off, open.listings], [undefined, []]);
+  await ok(buyer, 'POST', m, logs());
+  assert.equal((await listingsOf(other, m)).length, 1);
+});

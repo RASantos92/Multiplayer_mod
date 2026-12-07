@@ -8,6 +8,7 @@
 //   cancel / expiry / leaving the guild: unsold items go back to the seller as a `return` claim
 import { ObjectId } from 'mongodb';
 import { HttpError } from './app.js';
+import { featureOff, featureOffError } from './features.js';
 
 export const MARKET_LIMITS = {
   maxListingsPerSeller: 20, // open listings per player per guild
@@ -118,9 +119,14 @@ export function createMarket({ store, now, guildCtx, requireRank, limits = {} })
     }
   }
 
-  async function memberCtx(idParam, me) {
+  /**
+   * My guild, for anything that trades. Taking a listing down, withdrawing an offer and collecting what
+   * is waiting do not come through here, so they keep working while the marketplace is off.
+   */
+  async function memberCtx(idParam, me, { evenIfOff = false } = {}) {
     const ctx = await guildCtx(idParam, me);
     requireRank(ctx, 'owner', 'officer', 'member');
+    if (!evenIfOff && featureOff(ctx.guild, 'market')) throw featureOffError('market');
     return ctx;
   }
 
@@ -140,14 +146,17 @@ export function createMarket({ store, now, guildCtx, requireRank, limits = {} })
 
   const h = {
     async list({ me, params }) {
-      const ctx = await memberCtx(params.id, me);
+      const ctx = await memberCtx(params.id, me, { evenIfOff: true });
       await sweep();
+      const rules = { minPercent: M.minPercent, maxPercent: M.maxPercent, maxListings: M.maxListingsPerSeller };
+      // An empty marketplace, not an error: a game from before the switches then just shows nothing.
+      if (featureOff(ctx.guild, 'market')) return { rev: ctx.guild.marketRev ?? 0, off: true, listings: [], offers: [], rules };
       const [listings, offers] = await Promise.all([store.listListings(ctx.gid), store.offersFor(ctx.gid, me, date())]);
       return {
         rev: ctx.guild.marketRev ?? 0,
         listings: listings.map(listingOut),
         offers: offers.map(offerOut),
-        rules: { minPercent: M.minPercent, maxPercent: M.maxPercent, maxListings: M.maxListingsPerSeller },
+        rules,
       };
     },
 

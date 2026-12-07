@@ -11,7 +11,7 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.7.3";
+    public const string Version = "0.8.0";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
@@ -104,11 +104,13 @@ public static class ModEntry
                 return;
             }
 
-            IReadOnlyList<MemberInfo> party = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key);
+            // Each bonus only counts the mates from guilds where it is switched on, for the guild and for me.
+            IReadOnlyList<MemberInfo> party = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyXp);
+            IReadOnlyList<MemberInfo> fighters = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyCombat);
             Boost.Update(game, s_activity, component, party, s_guilds.LastSyncUtc);
-            Fight.Update(s_combat, party, s_guilds.LastSyncUtc, s_guilds.ServerNow);
+            Fight.Update(s_combat, fighters, s_guilds.LastSyncUtc, s_guilds.ServerNow);
             s_guilds.Party = party.Count > 0 || Boost.Active;
-            s_guilds.CombatParty = s_combat != null && party.Count > 0;
+            s_guilds.CombatParty = s_combat != null && fighters.Count > 0;
 
             if (s_sinceProfile >= 10)
             {
@@ -186,7 +188,7 @@ public static class ModEntry
                     {
                         Game? game = CurrentGame();
                         Grounds?.Tick(game);
-                        if (game != null && Grounds != null) s_groundsBonus.Update(game, s_guilds.Enabled ? Grounds.Bonuses : s_noBonuses);
+                        if (game != null && Grounds != null) s_groundsBonus.Update(game, s_guilds.AnyFeatureOn(Features.Grounds) ? Grounds.Bonuses : s_noBonuses);
                     }
                     catch (Exception e)
                     {

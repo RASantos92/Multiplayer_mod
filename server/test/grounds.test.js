@@ -386,3 +386,61 @@ test('deleting your data takes your name off the guild\'s progress; disbanding r
   assert.equal(await db.collection('groundsGuild').countDocuments({ _id: gid }), 0);
   assert.equal(await db.collection('groundsGivers').countDocuments({ guildId: gid }), 0);
 });
+
+test('grounds switched off are paused: no bonus, nothing counts, and it all comes back', async () => {
+  const { owner, member, guild, g } = await guildOf();
+  const path = `/guilds/${guild.id}`;
+  await ok(member, 'POST', `${path}/leave`); // a guild of one keeps the amounts small
+  assert.deepEqual(guildIn(await finishMoat(owner, g, 1, 1), guild).bonuses, FISHING);
+  await give(owner, g, 'kennels_bones', 'MelvorBase:Bone', 20);
+  const rev = guildIn(await syncOf(owner), guild).groundsRev;
+
+  await ok(owner, 'PATCH', path, { features: { grounds: false } });
+  const off = guildIn(await syncOf(owner), guild);
+  assert.deepEqual(off.bonuses, []);
+  assert.ok(off.groundsRev > rev);
+  const view = await ok(owner, 'GET', g);
+  assert.deepEqual([view.off, view.tiers], [true, []]);
+  // A donation is handed back in full, and counts are dropped.
+  assert.equal((await give(owner, g, 'kennels_bones', 'MelvorBase:Bone', 5)).accepted, 0);
+  await syncOf(owner, { seq: 2, counts: { [KILLS]: { 'MelvorBase:Chicken': 3 } } });
+
+  await ok(owner, 'PATCH', path, { features: { grounds: true } });
+  assert.deepEqual(guildIn(await syncOf(owner), guild).bonuses, FISHING);
+  const back = await ok(owner, 'GET', g);
+  assert.equal(back.off, undefined);
+  assert.equal(locations(back).length, 35);
+  assert.equal(taskOf(back, 'kennels_bones').have, 20_000);
+  assert.equal((await moatOf(owner, g)).state, 'active');
+});
+
+test('one location switched off: hidden, no bonus, cannot be worked on or finished; the others carry on', async () => {
+  const { owner, member, guild, g } = await guildOf();
+  const path = `/guilds/${guild.id}`;
+  await ok(member, 'POST', `${path}/leave`);
+  await ok(owner, 'PATCH', path, { features: { 'grounds:moat': false } });
+
+  const view = await ok(owner, 'GET', g);
+  assert.equal(locations(view).length, 34);
+  assert.equal(locations(view).find((l) => l.id === 'moat'), undefined);
+  assert.equal(view.tiers.length, 5);
+
+  // Everything the Moat asks for is done while it is off: none of it counts.
+  assert.deepEqual(guildIn(await finishMoat(owner, g, 1, 1), guild).bonuses, []);
+  assert.equal((await give(owner, g, 'kennels_bones', 'MelvorBase:Bone', 20)).accepted, 20);
+  await ok(owner, 'PATCH', path, { features: { 'grounds:moat': true } });
+  const moat = await moatOf(owner, g);
+  assert.equal(moat.state, 'open');
+  assert.ok(moat.tasks.every((t) => t.have === 0));
+
+  // Finished, then switched off: the bonus stops; back on, it is still there.
+  assert.deepEqual(guildIn(await finishMoat(owner, g, 1, 2), guild).bonuses, FISHING);
+  await ok(owner, 'PATCH', path, { features: { 'grounds:moat': false } });
+  assert.deepEqual(guildIn(await syncOf(owner), guild).bonuses, []);
+  await ok(owner, 'PATCH', path, { features: { 'grounds:moat': true } });
+  assert.deepEqual(guildIn(await syncOf(owner), guild).bonuses, FISHING);
+
+  // A whole tier switched off is left out.
+  await ok(owner, 'PATCH', path, { features: Object.fromEntries(TIERS[0].locations.map((l) => [`grounds:${l.id}`, false])) });
+  assert.equal((await ok(owner, 'GET', g)).tiers.length, 4);
+});
