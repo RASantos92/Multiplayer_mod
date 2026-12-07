@@ -1,7 +1,8 @@
 # Read-only check for the Melvor Idle 2 chat and guild mod. Run it from the README line:
 #   powershell -NoExit -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RASantos92/Multiplayer_mod/main/check.ps1 | iex"
 #
-# Prints whether the game DLL is patched, which mod files are present and the mod's lines from the game log.
+# Prints whether the game DLL is patched, which mod files are present, the mod's lines, error lines and last
+# lines from the game log, other mods in the game folder, and any game crashes Windows recorded.
 # It changes nothing, sends nothing, and does not read the guild key in mod-data.
 
 & {
@@ -29,7 +30,19 @@
     "--- game log (last start: $((Get-Item $log).LastWriteTime)) ---"
     $lines = Select-String -Path $log -Pattern 'Game Version|\[ModLoader\]|\[Chat\]|Application Control|Melvor2\.Chat|Melvor2\.ModLoader' | Where-Object { $_.Line -notmatch 'probe dir' } | ForEach-Object { $_.Line.Replace($env:USERPROFILE, '~') } | Select-Object -First 25
     if ($lines) { $lines } else { '(no mod lines in the log: the mod did not start)' }
+    # If the game crashed, the reason is usually in the error lines or the last thing it wrote.
+    $errors = Select-String -Path $log -Pattern 'ERROR|Exception|Unhandled|FATAL|Could not load' | Where-Object { $_.Line -notmatch '\[Chat\]|\[ModLoader\]|No loader found for resource' } | ForEach-Object { $_.Line.Replace($env:USERPROFILE, '~') } | Select-Object -First 8
+    if ($errors) { '--- errors in the game log ---'; $errors | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) } }
+    '--- last lines of the game log ---'
+    Get-Content $log -Tail 8 | ForEach-Object { $t = $_.Replace($env:USERPROFILE, '~'); $t.Substring(0, [Math]::Min(300, $t.Length)) }
   } else { 'Game log: not found' }
+  '--- other things in the game folder ---'
+  $acf = Get-ChildItem (Join-Path (Split-Path (Split-Path $game)) 'appmanifest_*.acf') -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw) -match '"Melvor Idle 2"' } | Select-Object -First 1
+  if ($acf -and ((Get-Content $acf.FullName -Raw) -match '"buildid"\s+"(\d+)"')) { "Steam game build:   $($Matches[1])" }
+  $extra = @(Get-ChildItem (Join-Path $game 'mods') -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'Melvor2.Chat.dll' } | ForEach-Object { $_.Name })
+  "Other mods:         $(if ($extra) { $extra -join ', ' } else { 'none' })"
+  $loaders = @('winmm.dll', 'version.dll', 'dinput8.dll', 'doorstop_config.ini', 'override.cfg.off') | Where-Object { Test-Path (Join-Path $game $_) }
+  "Other mod loaders:  $(if ($loaders) { $loaders -join ', ' } else { 'none found' })"
   '--- Windows security ---'
   $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
   $sacText = switch ($sac) { 0 { 'Off' } 1 { 'On' } 2 { 'Evaluation' } default { 'unknown' } }
@@ -49,5 +62,16 @@
       }
     } else { 'Windows code-integrity log: nothing about Melvor in the last 3 days' }
   } catch { "Windows code-integrity log: nothing found or could not read ($($_.Exception.Message))" }
+  try {
+    $crashes = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime', 'Windows Error Reporting'; StartTime = (Get-Date).AddDays(-3) } -ErrorAction Stop |
+      Where-Object { $_.Message -match 'Melvor' } | Select-Object -First 3
+    if ($crashes) {
+      'Windows recorded these game crashes (newest first):'
+      foreach ($c in $crashes) {
+        $m = ($c.Message -replace '\s+', ' ').Replace($env:USERPROFILE, '~')
+        "  [$($c.TimeCreated)] $($c.ProviderName) id $($c.Id): $($m.Substring(0, [Math]::Min(500, $m.Length)))"
+      }
+    } else { 'Windows crash log:  nothing about Melvor in the last 3 days' }
+  } catch { 'Windows crash log:  nothing about Melvor in the last 3 days' }
   '=== end ==='
 }
