@@ -10,7 +10,7 @@ namespace Melvor2.ModLoader;
 /// </summary>
 public static class Bootstrap
 {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
     private static bool s_started;
 
     public static void Start()

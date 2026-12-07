@@ -7,6 +7,11 @@ using GamesByMalcs.Melvor2.Modifiers;
 
 namespace Melvor2.Chat.GameState;
 
+/// <summary>Marks a modifier source as one of the mod's own, so its share can be named in the game's Modifiers lists.</summary>
+internal interface IGuildBonusSource
+{
+}
+
 /// <summary>
 /// The passive bonuses a guild has earned on its Guild Grounds, applied as one game modifier.
 ///
@@ -20,7 +25,7 @@ internal sealed class GroundsBonus
     /// <summary>No single bonus may exceed this many percent, whatever the server says.</summary>
     private const long MaxPercent = 25;
 
-    private sealed class Source : INamedObject
+    private sealed class Source : INamedObject, IGuildBonusSource
     {
         public ILocalizedString DisplayName { get; } = new LocalizedString("Guild Grounds");
     }

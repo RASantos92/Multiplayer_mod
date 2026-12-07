@@ -171,6 +171,8 @@ internal sealed partial class GuildWindow
                     _buyQty = 1;
                     _offerPrice = Math.Max(MarketService.PriceRange(value).Min, listing.Price - 1);
                     RebuildMarket();
+                    // The buy panel is at the top of the page; in a long list it would open out of sight.
+                    if (_page.GetParent() is ScrollContainer scroll) scroll.ScrollVertical = 0;
                 });
             action.CustomMinimumSize = new Vector2(mine ? 170 : 90, 32);
             action.Disabled = market.Busy;

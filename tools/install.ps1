@@ -1,9 +1,9 @@
 # Builds the mods and installs them into Melvor Idle 2.
 #   - backs up saves
-#   - keeps the original game DLL as GamesByMalcs.Melvor2.dll.orig
-#   - patches the game DLL so it loads Melvor2.ModLoader.dll
-#   - copies the loader next to the game DLL and the mods into <game>\mods
-# Run again after every game update. Undo with uninstall.ps1.
+#   - leaves the game's own DLL untouched (and restores it if an older version of the mod patched it)
+#   - puts the loader in its own data_Melvor2.ModLoader_windows_x86_64 folder with a copy of the .NET runtime
+#   - points the game engine at the loader with override.cfg, and copies the mods into <game>\mods
+# Undo with uninstall.ps1.
 param([string]$GameDir)
 
 . "$PSScriptRoot\common.ps1"
@@ -44,23 +44,45 @@ Invoke-CodeSign -Path $built | Out-Null
 
 Backup-Saves
 
-# Always patch from an untouched original, into a temp file first.
-#   - installed DLL unpatched (first install, or Steam updated it): it becomes the new .orig
-#   - installed DLL already patched: re-patch from the existing .orig so patcher changes take effect
 $patcher = Join-Path $RepoRoot 'tools\Melvor2.Patcher\bin\Release\net10.0\Melvor2.Patcher.dll'
-$tmp = "$gameDll.patched.tmp"
+$loaderDll = Join-Path $RepoRoot "src\Melvor2.ModLoader\bin\Release\net10.0\$LoaderDllName"
 $installedText = [IO.File]::ReadAllText($gameDll, [Text.Encoding]::GetEncoding(28591))
-if ($installedText.Contains('Melvor2ModBootstrap')) {
-    if (-not (Test-Path $origDll)) { throw 'Game DLL is patched but no .orig exists. Verify game files in Steam, then run again.' }
-} else {
-    Copy-Item $gameDll $origDll -Force
-}
-& $dotnet $patcher $origDll $tmp
-if ($LASTEXITCODE -ne 0) { Remove-Item $tmp -ErrorAction SilentlyContinue; throw 'Patching failed. Game DLL was not changed.' }
-Move-Item $tmp $gameDll -Force
-Write-Host 'Game DLL patched. Original kept as .orig'
+$isPatched = $installedText.Contains('Melvor2ModBootstrap')
 
-Copy-Item (Join-Path $RepoRoot "src\Melvor2.ModLoader\bin\Release\net10.0\$LoaderDllName") $dataDir -Force
+if (Test-OtherLoader $GameDir) {
+    # Another mod loader already starts the game through override.cfg, and only one can. Fall back to
+    # patching the game DLL, which that loader then runs. (Smart App Control refuses a patched game DLL.)
+    Write-Host 'Another mod loader is installed, so the game DLL is patched instead.'
+    $tmp = "$gameDll.patched.tmp"
+    if ($isPatched) {
+        if (-not (Test-Path $origDll)) { throw 'Game DLL is patched but no .orig exists. Verify game files in Steam, then run again.' }
+    } else {
+        Copy-Item $gameDll $origDll -Force
+    }
+    & $dotnet $patcher $origDll $tmp
+    if ($LASTEXITCODE -ne 0) { Remove-Item $tmp -ErrorAction SilentlyContinue; throw 'Patching failed. Game DLL was not changed.' }
+    Move-Item $tmp $gameDll -Force
+    Write-Host 'Game DLL patched. Original kept as .orig'
+    Copy-Item $loaderDll $dataDir -Force
+} else {
+    # The game's own DLL is left exactly as Steam installed it. Undo the patch from older versions first.
+    if ($isPatched) {
+        if (-not (Test-Path $origDll)) { throw 'Game DLL is patched but no .orig exists. Verify game files in Steam, then run again.' }
+        Move-Item $origDll $gameDll -Force
+        Write-Host 'Original game DLL restored (this version no longer changes it).'
+    } elseif (Test-Path $origDll) {
+        Remove-Item $origDll -Force
+    }
+    Remove-Item (Join-Path $dataDir $LoaderDllName) -ErrorAction SilentlyContinue
+
+    $loaderDir = Join-Path $GameDir $LoaderDirName
+    & $dotnet $patcher link $dataDir $loaderDir
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the loader folder. The game was not changed.' }
+    Copy-Item $loaderDll $loaderDir -Force
+    # Last, so the game is only pointed at the loader once everything it needs is in place.
+    Enable-LoaderStart $GameDir
+}
+
 New-Item -ItemType Directory -Force $modsDir | Out-Null
 Copy-Item (Join-Path $RepoRoot 'src\Melvor2.Chat\bin\Release\net10.0\Melvor2.Chat.dll') $modsDir -Force
 

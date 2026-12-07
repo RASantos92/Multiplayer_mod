@@ -22,7 +22,7 @@ powershell -NoExit -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.
 
 The same line also works if you paste it into Command Prompt or PowerShell. If Windows answers step 3 with "Windows cannot access the specified device, path, or file", it is refusing to start PowerShell from the Run box: open the Start menu, type `PowerShell`, open **Windows PowerShell**, and paste the line there.
 
-That's it. You only need to do this again after the game updates (see below).
+That's it. To update the mod later, run the same line again.
 
 ---
 
@@ -171,7 +171,7 @@ The dropdown at the top of the chat picks the channel: **Friends**, or one of yo
 
 ## After a game update
 
-Game updates remove the mod. When the Guild button and chat icon disappear, close the game and run the install line again. Your guilds are safe: they live on the server, not in the game files.
+From version 0.7.3 the mod does not change the game's own files, so a game update should leave it in place. (Versions before 0.7.3 were removed by every game update.) If the Guild button and chat icon disappear after an update, close the game and run the install line again. Your guilds are safe: they live on the server, not in the game files.
 
 If the mod stops working after an update, the game probably changed and the mod needs a fix. Let the person who shared this with you know.
 
@@ -197,7 +197,7 @@ Uninstalling does not remove you from your guilds. To erase your guild data from
 | --- | --- |
 | "Melvor Idle 2 is running" | Close the game completely, then run the install line again. |
 | "Could not find Melvor Idle 2" | Install the game through Steam first. If it is installed, use the manual install below. |
-| No Guild button or chat icon in the game | Load a save first; they only show in game. If still missing, run the install line again. Game updates remove the mod. |
+| No Guild button or chat icon in the game | Load a save first; they only show in game. If still missing, run the install line again. |
 | No Guild button, and you also use **Melvor Mod Loader** | Versions before 0.7.1 did not load when that loader was installed. Close the game and run the install line again. The two work side by side from 0.7.1. |
 | Friends chat invite does nothing | Use **Copy ID** and `/join` as described above. |
 | A member's profile says they have not shared one | They are on an older version. They need to run the install line again. |
@@ -209,7 +209,8 @@ Uninstalling does not remove you from your guilds. To erase your guild data from
 | "Windows cannot access the specified device, path, or file" after pasting the install line into the Run box | Windows refused to start PowerShell from the Run box; nothing was installed. Open the Start menu, type `PowerShell`, open **Windows PowerShell**, and paste the line there. |
 | No Guild button after a correct install, or the game log says "An Application Control policy has blocked this file" | Windows **Smart App Control** blocked a version from before 0.7.2, which was not code-signed. Close the game and run the install line again to get a signed version. See "Smart App Control" below. |
 | The install window shows "Usage: Melvor2.Patcher" then "Patching failed" | Same cause: Smart App Control blocked the unsigned installer helper of a version before 0.7.2. Run the install line again. |
-| The game will not start | Run the uninstall line, then verify the game files in Steam. |
+| The game will not start, or Windows says it blocked something, on a version before 0.7.3 | Windows **Smart App Control** refused the game file those versions changed. Close the game and run the install line again: 0.7.3 puts the original game file back and no longer changes it. See "Smart App Control" below. |
+| The game will not start | Run the uninstall line, then verify the game files in Steam. If a file named `Melvor2.ModLoader.log` is in the game folder, send it to the person who shared this mod. |
 
 ### Check your install
 
@@ -219,7 +220,7 @@ If the mod still does not show, start the game, load a save, then run this line 
 powershell -NoExit -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RASantos92/Multiplayer_mod/main/check.ps1 | iex"
 ```
 
-It prints whether the game is patched, which mod files are there, and the mod's lines from the game log. Copy everything between the two `===` lines and send it to the person who shared this mod.
+It prints how the game is started, which mod files are there, the mod's lines and any errors from the game log, and anything Windows blocked or any crash it recorded. Copy everything between the two `===` lines and send it to the person who shared this mod.
 
 ---
 
@@ -232,18 +233,18 @@ It prints whether the game is patched, which mod files are there, and the mod's 
 - **Guild Grounds change your character.** Donated items are removed from your bank for good, and locations the guild finishes give small real bonuses (combat stats, Fishing and Ranching speed) while the game is open.
 - **The marketplace moves real items and gold.** A trade cannot be undone by the mod. If a save is rolled back after a trade (an old backup, or the cloud save replacing the local one), items or gold can end up duplicated or lost; the mod cannot detect that. Trade with people you trust.
 - **The party bonus is real XP, and shared fights give real loot.** The bonuses themselves are temporary and never written to your save, but the extra XP, kills and loot you earn with them stay on your character like any other.
-- **It is easy to undo.** The original game file is kept and the uninstall line puts it back.
+- **It is easy to undo.** The mod does not change the game's own files; the uninstall line removes what it added.
 - **It is unofficial.** The game's developers do not support it, so use it at your own risk.
 
 ### Smart App Control
 
-Some Windows 11 PCs have **Smart App Control** turned on (Windows Security > App & browser control). It blocks programs and DLLs that Windows does not recognise, and it can block this mod: the Guild button and chat icon never appear, or the installer fails with "Patching failed".
+Some Windows 11 PCs have **Smart App Control** turned on (Windows Security > App & browser control). It blocks programs and DLLs that Windows does not recognise, and it blocked older versions of this mod: the Guild button and chat icon never appeared, the installer failed with "Patching failed", or the game did not start at all.
 
 **From version 0.7.2 every release is code-signed**, which Smart App Control accepts, so you do not need to change any Windows setting. If you installed an older version and are blocked, close the game and run the install line again. The signature names the person who publishes this mod, verified by Microsoft; you can see it under Properties > Digital Signatures on the mod's DLL files.
 
-If the mod is still blocked on 0.7.2 or later, run the check line under "Check your install" and send the output to the person who shared this mod. Turning Smart App Control off is your own decision: it lowers your PC's protection and Windows only lets you turn it back on by resetting Windows.
+If the mod is still blocked on 0.7.3 or later, run the check line under "Check your install" and send the output to the person who shared this mod. Turning Smart App Control off is your own decision: it lowers your PC's protection and Windows only lets you turn it back on by resetting Windows.
 
-One part cannot be signed: the installer changes one of the game's own files on your PC. Windows has accepted that file so far, but it could block it in future.
+**From version 0.7.3 the game's own files are left untouched.** Earlier versions changed one game file on your PC, which removed its publisher's signature, and Smart App Control could then refuse to start the game. Running the install line again fixes that: it puts the original file back. (If you also use Melvor Mod Loader, the installer still has to change that game file to work alongside it, and Smart App Control will refuse it.)
 
 ### What guilds send to the server
 
@@ -271,8 +272,10 @@ The server cannot check Steam logins, so your identity is a secret key stored on
 <details>
 <summary>What exactly does the installer change?</summary>
 
-- Adds one small startup call to `GamesByMalcs.Melvor2.dll` so the game loads mods. The original is kept beside it as `GamesByMalcs.Melvor2.dll.orig`.
-- Adds `Melvor2.ModLoader.dll` to the game's data folder.
+- Adds a folder `data_Melvor2.ModLoader_windows_x86_64` holding `Melvor2.ModLoader.dll` and a copy of the .NET runtime files the game already ships.
+- Adds (or adds two lines to) `override.cfg` next to `Melvor2.exe`, which tells the game engine to start the loader. The loader then starts the untouched game and loads the mods.
+- Does not change any of the game's own files. If an older version of the mod patched `GamesByMalcs.Melvor2.dll`, the original is put back.
+- Only if Melvor Mod Loader is installed: adds one small startup call to `GamesByMalcs.Melvor2.dll` instead (original kept beside it as `.orig`), because only one loader can start the game.
 - Adds a `mods` folder containing `Melvor2.Chat.dll`.
 
 </details>
@@ -297,8 +300,8 @@ Requires the .NET 10 SDK and the game installed through Steam.
 
 | Path | What it is |
 | --- | --- |
-| `tools/Melvor2.Patcher` | Adds the bootstrap call to the game DLL. |
-| `src/Melvor2.ModLoader` | Loads every DLL in `<game>\mods` and calls `ModEntry.Init()`. |
+| `tools/Melvor2.Patcher` | Installer helper: prepares the loader's folder (`link`), or adds the bootstrap call to the game DLL when another loader is installed. |
+| `src/Melvor2.ModLoader` | Started by the game engine in place of the game DLL (`DirectStart.cs`); starts the untouched game, then loads every DLL in `<game>\mods` and calls `ModEntry.Init()`. |
 | `src/Melvor2.Chat` | The mod: chat window, Steam lobby code, the buttons added to the game's bars, and the guild window (`Guilds/` talks to the server). |
 | `src/Melvor2.Chat/GameState` | Reads and drives the game's own model: current action, profile snapshot, joining an action, and the party XP bonus (a modifier added through the game's ModifierSystem). |
 | `server/` | The guild API (Node on Vercel, MongoDB Atlas). See `server/README.md`. `server/scripts/fake-partner.mjs` is a throwaway guild member for testing profiles and the party bonus alone. |

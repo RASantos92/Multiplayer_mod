@@ -12,7 +12,7 @@ INSTALL
   4. Start the game from Steam as usual.
 
   If the game is not found, run:  install.cmd "D:\path\to\Melvor Idle 2"
-  Run install.cmd again after every game update (updates remove the mod).
+  To update the mod, download the new zip and run its install.cmd.
 
 USE (load a save first)
   Guilds
@@ -37,9 +37,12 @@ UNINSTALL
   Guild window before uninstalling.
 
 WHAT IT CHANGES
-  - Adds one small startup call to GamesByMalcs.Melvor2.dll (the original is kept
-    next to it as GamesByMalcs.Melvor2.dll.orig).
-  - Adds Melvor2.ModLoader.dll and a "mods" folder with Melvor2.Chat.dll.
+  - Adds a folder data_Melvor2.ModLoader_windows_x86_64 (the mod loader and a copy
+    of the .NET runtime files the game already ships).
+  - Adds override.cfg next to Melvor2.exe, which tells the game to start the loader.
+  - Adds a "mods" folder with Melvor2.Chat.dll.
+  - Does not change the game's own files. (Only if Melvor Mod Loader is installed,
+    one game DLL is patched instead; the original is kept next to it as .orig.)
   - Your saves are copied to %LOCALAPPDATA%\Melvor2Chat\save-backups first.
 
 PRIVACY
