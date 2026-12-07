@@ -27,6 +27,19 @@
             Remove-Item $zip -Force
         }
 
+        # Uninstallers kept from 0.7.2 and earlier put the saved game DLL back without checking it. If Steam
+        # has replaced the game DLL since the install, that copy is from an older game version and could stop
+        # the game starting, so it is removed here first.
+        try {
+            . (Join-Path $app 'Melvor2Chat\find-game.ps1')
+            $dll = Join-Path (Find-Melvor2) 'data_GamesByMalcs.Melvor2_windows_x86_64\GamesByMalcs.Melvor2.dll'
+            $patched = [IO.File]::ReadAllText($dll, [Text.Encoding]::GetEncoding(28591)).Contains('Melvor2ModBootstrap')
+            if (-not $patched -and (Test-Path "$dll.orig")) {
+                Remove-Item "$dll.orig" -Force
+                Write-Host 'The game DLL is already the original one (Steam updated it). Old backup removed.'
+            }
+        } catch {}
+
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
         if ($LASTEXITCODE -ne 0) { throw 'The uninstaller reported a problem (see the message above).' }
     }
