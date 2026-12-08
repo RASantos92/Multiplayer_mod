@@ -42,6 +42,15 @@ internal sealed class ChatPanel
 
     public event Action? UnreadChanged;
 
+    /// <summary>
+    /// A message from someone else that the player is not looking at: the channel's name, who wrote it, and
+    /// what they wrote.
+    /// </summary>
+    public event Action<string, string, string>? Incoming;
+
+    /// <summary>The player typed /testnotify: show a sample of each kind of notification.</summary>
+    public event Action? TestNotify;
+
     public ChatPanel(Node root)
     {
         var layer = new CanvasLayer { Name = "Melvor2ChatLayer", Layer = 90 };
@@ -127,7 +136,12 @@ internal sealed class ChatPanel
     {
         _lobby = lobby;
         lobby.SystemMessage += AddSystemLine;
-        lobby.ChatMessage += (name, text) => AddFriendLine(name + ": " + text, countUnread: true);
+        lobby.ChatMessage += (name, text) =>
+        {
+            bool unseen = !(_panel.Visible && _channel == null);
+            AddFriendLine(name + ": " + text, countUnread: true);
+            if (unseen) Incoming?.Invoke("Friends", name, text);
+        };
         lobby.StateChanged += Refresh;
 
         _host.Pressed += lobby.Host;
@@ -222,7 +236,9 @@ internal sealed class ChatPanel
         // History loaded on login and my own messages are not "new".
         bool recent = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - line.At < 30_000;
         bool mine = _guilds != null && line.PlayerId == _guilds.SteamId;
-        if (recent && !mine && !(_panel.Visible && _channel == line.GuildId)) SetUnread(Unread + 1);
+        if (!recent || mine || (_panel.Visible && _channel == line.GuildId)) return;
+        SetUnread(Unread + 1);
+        Incoming?.Invoke(line.GuildId == GuildService.TestersChannel ? "Testers" : _guilds?.Find(line.GuildId)?.Name ?? "Guild", line.Name, line.Body);
     }
 
     private static string Format(ChatLine line)
@@ -254,6 +270,12 @@ internal sealed class ChatPanel
         _input.Clear();
         text = text.Trim();
         if (text.Length == 0) return;
+
+        if (text.Equals("/testnotify", StringComparison.OrdinalIgnoreCase))
+        {
+            TestNotify?.Invoke();
+            return;
+        }
 
         if (_channel != null)
         {

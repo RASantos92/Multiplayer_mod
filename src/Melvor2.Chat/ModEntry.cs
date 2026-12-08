@@ -11,7 +11,7 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.8.0";
+    public const string Version = "0.9.0";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
@@ -42,6 +42,9 @@ public static class ModEntry
     internal static GroundsService? Grounds { get; private set; }
 
     private static readonly GroundsBonus s_groundsBonus = new();
+    private static readonly JoinWatch s_joins = new();
+    private static GuildNews? s_news;
+    private static Notifier? s_notifier;
     private static readonly Dictionary<string, long> s_noBonuses = new();
 
     /// <summary>The loaded game when it is safe to touch (main thread, not paused), otherwise null.</summary>
@@ -86,6 +89,7 @@ public static class ModEntry
             s_guilds.CombatParty = false;
             s_guilds.Fighting = false;
             Fight.Clear();
+            s_joins.Clear();
             return;
         }
 
@@ -99,6 +103,7 @@ public static class ModEntry
             {
                 Boost.Clear();
                 Fight.Clear();
+                s_joins.Clear();
                 s_guilds.Party = false;
                 s_guilds.CombatParty = false;
                 return;
@@ -111,6 +116,8 @@ public static class ModEntry
             Fight.Update(s_combat, fighters, s_guilds.LastSyncUtc, s_guilds.ServerNow);
             s_guilds.Party = party.Count > 0 || Boost.Active;
             s_guilds.CombatParty = s_combat != null && fighters.Count > 0;
+            // Anyone on my action counts as joining me, whether or not a bonus comes with it.
+            s_joins.Update(s_activity, s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, null), s_guilds.LastSyncUtc);
 
             if (s_sinceProfile >= 10)
             {
@@ -125,6 +132,61 @@ public static class ModEntry
     }
 
     internal static void Log(string message) => GD.Print("[Chat] " + message);
+
+    /// <summary>
+    /// Notifications (see Notifier for how each kind looks). Each player can switch them off under
+    /// "My features": Features.Notices for guild news and joins, Features.ChatNotices for chat messages.
+    /// </summary>
+    private static void AddNotifications(GuildService guilds, ChatPanel panel)
+    {
+        var notifier = s_notifier = new Notifier(s_tree!);
+        s_news = new GuildNews(guilds, Market!, Grounds!);
+        s_news.Summary += notifier.Summary;
+        s_news.Happened += item => notifier.Toast(item.Icon, item.Title, item.Detail);
+
+        s_joins.Joined += (mates, activity) =>
+        {
+            if (guilds.Mine.IsOff(Features.Notices)) return;
+            string who = mates.Count == 1 ? mates[0].Name
+                : mates.Count == 2 ? mates[0].Name + " and " + mates[1].Name
+                : mates[0].Name + " and " + (mates.Count - 1) + " others";
+            bool fight = activity.EntityId == CombatAccess.EntityId;
+            notifier.Announce(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+                mates.Count == 1 ? "A guild mate joined you!" : "Guild mates joined you!",
+                "[b][color=green]" + Notifier.Plain(who) + "[/color][/b] " + (mates.Count == 1 ? "is" : "are") + " now "
+                + (fight ? "fighting" : "training") + " with you\n" + Notifier.Plain(activity.Name));
+        };
+
+        // Leaving is quieter than joining, and every one is shown.
+        s_joins.Left += (name, activity) =>
+        {
+            if (guilds.Mine.IsOff(Features.Notices)) return;
+            notifier.Toast(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+                name + " left", "No longer with you on " + activity.Name);
+        };
+
+        // For checking the look after a game update: type /testnotify in the chat window.
+        panel.TestNotify += () =>
+        {
+            Game? game = CurrentGame();
+            Godot.Texture2D? coin = game == null ? null : BankAccess.Gold(game)?.Icon;
+            Godot.Texture2D? friends = Icons.Game("res://Assets/Icons/friends.png");
+            notifier.Toast(Icons.Chat, "Sample (Friends)", "This is what a chat message looks like.");
+            notifier.Announce(friends, "A guild mate joined you!", "[b][color=green]Sample[/color][/b] is now training with you\nMining: Coal");
+            notifier.Summary(new[]
+            {
+                new NewsItem(GuildNews.Market, "Items Sold", coin, "Sold 5 Samples to Sample", "+500 gold", "5 Samples", "to Sample", "+500", coin),
+                new NewsItem(GuildNews.Market, "Items Returned", coin, "3 Samples came back unsold", "Not sold in 14 days", "3 Samples", "Not sold in 14 days"),
+                new NewsItem(GuildNews.Members, "Sample Guild", friends, "Sample joined Sample Guild", "New guild member", "Sample", "joined"),
+                new NewsItem(GuildNews.Grounds, "Sample Guild: Unlocked", null, "Sample Guild unlocked Sample Place", "+2% Sample", "Sample Place", "+2% Sample"),
+            });
+        };
+
+        panel.Incoming += (channel, name, text) =>
+        {
+            if (!guilds.Mine.IsOff(Features.ChatNotices)) notifier.Toast(Icons.Chat, name + " (" + channel + ")", text);
+        };
+    }
 
     private static void OnFrame()
     {
@@ -144,6 +206,7 @@ public static class ModEntry
                 Grounds = new GroundsService(s_guilds);
                 Grounds.Notice += text => s_panel.AddSystemLine("Guild Grounds: " + text);
                 s_panel.BindGuilds(s_guilds);
+                AddNotifications(s_guilds, s_panel);
                 s_hook = new GameUiHook(s_tree, s_panel, s_guilds);
             }
 
@@ -179,6 +242,7 @@ public static class ModEntry
                     try
                     {
                         Market?.Tick(CurrentGame());
+                        s_news?.Tick(0.5, CurrentGame(), s_notifier?.Ready ?? false);
                     }
                     catch (Exception e)
                     {

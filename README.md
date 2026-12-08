@@ -94,6 +94,8 @@ The **Marketplace** tab in the Guild window lets guild mates sell items to each 
 - **Sell:** click **Sell an item**, pick a category tab and then an item from your bank, and choose how many and the price each. The items leave your bank straight away and wait on the market.
 - **Sell from the bank:** select one item in your bank and click **Sell on guild market** under the game's own sell options. It opens the same form with that item chosen; nothing is listed until you confirm.
 - **Price limits:** the price must be between 80% and 120% of what the game says the item is worth. The form shows the allowed range and refuses anything outside it.
+- **Browse:** the tabs above the listings filter by kind of item (the same kinds the bank uses). Only kinds that are for sale right now get a tab. Hover over an item to see its details and how many you already have in your bank.
+- **Min and Max:** next to the price box, **Min** and **Max** set the lowest or highest price allowed.
 - **Buy:** click **Buy** on a listing and choose how many. **Buy now** takes your gold and puts the items in your bank within a second or two.
 - **Haggle:** in the same panel you can **Make offer** at a lower price (not below 80% of the item's value). The seller sees it under **Offers on your listings** and accepts or declines within 48 hours. If they accept, you pay and get the items automatically.
 - **Getting paid:** the gold arrives by itself the next time you are in the game with a save loaded. The chat tells you what sold.
@@ -132,6 +134,19 @@ Good to know:
 - Up to version 0.6.1 a guild shared its progress. Since then everyone has their own, starting from what they contributed themselves.
 - Needs version 0.6.0 or newer.
 
+**Notifications**
+
+The mod tells you what happens in your guilds, using the game's own notifications.
+
+- **Guild News:** a few seconds after you load your save, a window lists what happened while you were away: items you sold (and the gold you got), offers of yours that were accepted, unsold items that came back, new guild members, and Guild Grounds locations your guild unlocked or renewed. It only appears when there is something to show, and after the game's own "Welcome Back" window.
+- **While you play:** the same things show as a small notification in the corner, like the game's "+1 Coal".
+- **A guild mate joins you:** when a guild mate starts the same action or fight as you, a large announcement appears, like the one for a level up. To keep it calm there is at most one every 5 minutes, however many people join or leave in that time. Mates who were already there when you started are not announced.
+- **A guild mate leaves:** when one of them stops or goes offline, a small notification says who left. This one has no 5-minute limit. Nothing shows when you are the one who stops.
+- **Chat messages:** a message in a guild chat, the tester chat or your friends chat shows as a small notification, unless you are looking at that channel.
+- **Switching them off:** under **My features**, untick **Guild notifications** and/or **Chat message notifications**.
+- "New" means new to this PC: the mod remembers the members and locations it last saw in a small file next to your guild key. The first time it sees a guild it shows nothing.
+- Needs version 0.9.0 or newer. Nothing extra is sent to the server for this.
+
 **Tester chat (optional)**
 
 If you want to talk about the mod with other players or report a bug, click **Join tester chat** at the bottom left of the Guild window. A **Testers and bug reports** channel then appears in the chat window (F8), next to your guild channels.
@@ -151,6 +166,8 @@ Guild Grounds, the Marketplace, the bonus XP for training together and the share
 - Switching Guild Grounds or a location off pauses it: progress is kept and a finished place's bonus comes back when it is switched on again, but its 30 days keep running.
 - Switching the Marketplace off for a guild sends every listed item back to its seller.
 - With the Marketplace off for yourself, listings you already made stay up until you switch it back on and take them down. Anything on its way to you still arrives.
+
+- **Notifications** are under **My features** too, for yourself only: a guild owner cannot switch them for others.
 
 ## How to chat
 
@@ -323,6 +340,8 @@ Requires the .NET 10 SDK and the game installed through Steam.
 To publish a new version: run `tools\package.ps1`, then create a GitHub release and attach `dist\Melvor2Chat.zip` under exactly that file name. The install line always downloads the latest release.
 
 The mod copies the look of the game's own UI from the live scene tree, because the game's scene files are packed. After a game update moves things, create an empty file `%APPDATA%\Games By Malcs\Melvor Idle 2\mod-probe\ui-probe.request`, load a save, and read `ui-probe.txt` in the same folder (see `src/Melvor2.Chat/UiProbe.cs`). A `game-probe.request` file in the same folder does the same for the game model: action ids, skills, gear and a short modifier test (`GameState/GameProbe.cs`).
+
+Notifications reuse the game's own scenes (`src/Melvor2.Chat/Notifier.cs`); what counts as news is decided in `Guilds/GuildNews.cs`. To see a sample of each kind without waiting for a guild mate, load a save, open chat and type `/testnotify`.
 
 To write another mod: add a class library beside `Melvor2.Chat` with a public static `ModEntry.Init()`. Use built-in Godot nodes and signals; custom `Node` subclasses are not registered with Godot's script system.
 
