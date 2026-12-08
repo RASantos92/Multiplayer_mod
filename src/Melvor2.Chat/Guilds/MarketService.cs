@@ -59,6 +59,7 @@ internal sealed class MarketService
     private readonly Dictionary<string, long> _loadedRev = new();
     private readonly Dictionary<string, long> _serverRev = new();
     private readonly HashSet<string> _loading = new();
+    private readonly HashSet<string> _boughtNow = new();
 
     public Dictionary<string, List<MarketListing>> Listings { get; } = new();
     public Dictionary<string, List<MarketOffer>> Offers { get; } = new();
@@ -71,6 +72,15 @@ internal sealed class MarketService
 
     /// <summary>A line for the player: a sale, a purchase, or why something did not work.</summary>
     public event Action<string>? Notice;
+
+    /// <summary>A claim has just been applied to the bank: gold from a sale, a purchase, or items returned.</summary>
+    public event Action<MarketClaim, Item?>? Applied;
+
+    /// <summary>True while the server is holding something for me that has not reached the bank yet.</summary>
+    /// <summary>True for a purchase I made this session with "Buy now", as opposed to an offer of mine being accepted.</summary>
+    public bool WasBuyNow(string claimId) => _boughtNow.Contains(claimId);
+
+    public bool HasClaims => _claims.Count > 0 && _claims.Keys.Any(id => !_confirming.Contains(id));
 
     public MarketService(GuildService guilds)
     {
@@ -246,7 +256,11 @@ internal sealed class MarketService
         GuildApi.Post($"/guilds/{guildId}/market/{listing.Id}/buy", body, result =>
         {
             Busy = false;
-            if (result.Ok && result.Body.Child("claim") is JsonElement claim) AddClaim(claim);
+            if (result.Ok && result.Body.Child("claim") is JsonElement claim)
+            {
+                _boughtNow.Add(claim.Str("id"));
+                AddClaim(claim);
+            }
             else Notice?.Invoke(result.ErrorMessage);
             Load(guildId, force: true);
             Changed?.Invoke();
@@ -399,6 +413,7 @@ internal sealed class MarketService
         if (_applied.Count > 500) _applied.RemoveRange(0, _applied.Count - 500);
         SaveJournal();
         Notice?.Invoke(done);
+        Applied?.Invoke(claim, item);
         Confirm(claim);
     }
 

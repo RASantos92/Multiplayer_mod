@@ -36,15 +36,18 @@ internal sealed partial class GuildWindow
     private bool _itemTipFailed;
 
     /// <summary>
-    /// Hovering over `control` shows the game's own tooltip for the item: its description, stats and value, as
-    /// in the bank. If the game's tooltip cannot be used, the item's name and description show as plain text.
+    /// Hovering over `control` shows the game's own tooltip for the item: its description, stats and value, and
+    /// how many of it are in my bank, as in the bank itself. If the game's tooltip cannot be used, the item's
+    /// name, description and my count show as plain text.
     /// </summary>
     private T WithItemTip<T>(T control, Item item) where T : Control
     {
         if (_itemTipFailed)
         {
             string? about = item.Description?.Text;
-            control.TooltipText = BankAccess.Name(item) + (string.IsNullOrEmpty(about) ? "" : "\n" + about);
+            Game? current = ModEntry.CurrentGame();
+            control.TooltipText = BankAccess.Name(item) + (string.IsNullOrEmpty(about) ? "" : "\n" + about)
+                + (current == null ? "" : "\n" + OwnedText(current, item));
             return control;
         }
         // Rows and labels let the mouse through by default and would never hear it arrive.
@@ -54,7 +57,11 @@ internal sealed partial class GuildWindow
             if (_itemTipFailed) return;
             try
             {
-                UIServiceLocator.ItemTooltipService.ShowForItem(control, item, s_itemTipPlace, true, false);
+                // Given the bank, the tooltip also says how many of the item I already have.
+                Game? current = ModEntry.CurrentGame();
+                var bank = current == null ? null : BankAccess.Find(current);
+                if (bank != null) UIServiceLocator.ItemTooltipService.ShowForItem(control, item, bank.Inventory, s_itemTipPlace, true, false);
+                else UIServiceLocator.ItemTooltipService.ShowForItem(control, item, s_itemTipPlace, true, false);
                 _itemTipFor = control;
             }
             catch (Exception e)
@@ -85,6 +92,12 @@ internal sealed partial class GuildWindow
         }
     }
 
+    private static string OwnedText(Game game, Item item)
+    {
+        long owned = BankAccess.Owned(game, item);
+        return owned > 0 ? "You have " + owned.ToString("N0") + " in your bank." : "You have none in your bank.";
+    }
+
     private readonly List<(SpinBox Box, string What)> _numbers = new();
     private bool _market;
     private Button _marketButton = null!;
@@ -100,6 +113,8 @@ internal sealed partial class GuildWindow
     private string? _sellCategory;
     private const string OtherCategory = "#other";
     private const string AllCategories = "#all";
+    /// <summary>The category chosen above the listings: a bank tag id, Other or All.</summary>
+    private string _marketCategory = AllCategories;
     private string? _sellItemId;
     private int _sellQty = 1;
     private long _sellPrice;
@@ -216,6 +231,17 @@ internal sealed partial class GuildWindow
             return;
         }
 
+        // Only the kinds of item that are for sale right now get a tab.
+        List<(string Id, string Name, Texture2D? Icon, int Count)> tabs = Categories(shown.Select(s => s.Item).ToList());
+        tabs.Insert(0, (AllCategories, "All", null, shown.Count));
+        if (tabs.All(t => t.Id != _marketCategory)) _marketCategory = AllCategories;
+        _page.AddChild(CategoryStrip(tabs, _marketCategory, id =>
+        {
+            _marketCategory = id;
+            RebuildMarket();
+        }));
+        string showing = _marketCategory;
+
         var table = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         table.AddThemeConstantOverride("h_separation", 14);
         table.AddThemeConstantOverride("v_separation", 6);
@@ -226,7 +252,7 @@ internal sealed partial class GuildWindow
             table.AddChild(head);
         }
 
-        foreach ((MarketListing listing, Item item) in shown)
+        foreach ((MarketListing listing, Item item) in shown.Where(s => InCategory(s.Item, showing)))
         {
             bool mine = listing.SellerId == _service.SteamId;
             int qty = (int)Math.Min(listing.Qty, int.MaxValue);
@@ -277,6 +303,7 @@ internal sealed partial class GuildWindow
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 6);
         box.AddChild(Heading("Buy " + BankAccess.Name(item, 2) + " from " + listing.SellerName));
+        box.AddChild(WithItemTip(Row(IconRect(item.Icon, 24), Grow(Text(OwnedText(game, item)))), item));
 
         Label total = Text("");
         Label offerTotal = Text("");
@@ -323,7 +350,8 @@ internal sealed partial class GuildWindow
                 _offerPrice = (long)v;
                 Refresh();
             });
-            box.AddChild(Row(Short("Or offer less, each"), bidBox, Short("(" + min.ToString("N0") + " to " + (listing.Price - 1).ToString("N0") + ")"),
+            box.AddChild(Row(Short("Or offer less, each"), bidBox, SetTo("Min", bidBox, min, "Offer the lowest price allowed: " + min.ToString("N0") + " gold each."),
+                SetTo("Max", bidBox, listing.Price - 1, "Offer just under the asking price: " + (listing.Price - 1).ToString("N0") + " gold each."),
                 Grow(offerTotal), offer));
             box.AddChild(Text("The seller has 48 hours to accept or decline. If they accept, you pay and get the items automatically."));
         }
@@ -423,49 +451,21 @@ internal sealed partial class GuildWindow
             }
 
             // One tab per kind of item the game sorts the bank by (its bank tags), then the rest, then everything.
-            static IEnumerable<string> TagsOf(BankItem b) => b.Item.BankTags.Select(t => t.BankTag.Id).Distinct();
-            var tabs = sellable.SelectMany(b => b.Item.BankTags.Select(t => t.BankTag))
-                .GroupBy(t => t.Id)
-                .Select(g => (Id: g.Key, Name: g.First().DisplayName.Message, Icon: (Texture2D?)g.First().Icon, Count: sellable.Count(b => TagsOf(b).Contains(g.Key))))
-                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            int untagged = sellable.Count(b => b.Item.BankTags.Count == 0);
-            if (untagged > 0) tabs.Add((OtherCategory, "Other", null, untagged));
+            List<(string Id, string Name, Texture2D? Icon, int Count)> tabs = Categories(sellable.Select(b => b.Item).ToList());
             tabs.Add((AllCategories, "All", null, sellable.Count));
             if (_sellCategory == null || tabs.All(t => t.Id != _sellCategory)) _sellCategory = tabs[0].Id;
-
-            var strip = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            strip.AddThemeConstantOverride("h_separation", 4);
-            strip.AddThemeConstantOverride("v_separation", 4);
-            var group = new ButtonGroup();
-            foreach (var tab in tabs)
+            _page.AddChild(CategoryStrip(tabs, filter.Length == 0 ? _sellCategory : null, id =>
             {
-                string id = tab.Id;
-                Button button = TabButton(tab.Name + " (" + tab.Count + ")", group);
-                button.CustomMinimumSize = new Vector2(0, 32);
-                button.AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled;
-                if (tab.Icon != null)
-                {
-                    button.Icon = tab.Icon;
-                    button.ExpandIcon = true;
-                    button.AddThemeConstantOverride("icon_max_width", 20);
-                }
-                button.SetPressedNoSignal(filter.Length == 0 && id == _sellCategory);
-                button.Pressed += () =>
-                {
-                    _sellCategory = id;
-                    _sellSearch = "";
-                    RebuildMarket();
-                };
-                strip.AddChild(button);
-            }
-            _page.AddChild(strip);
+                _sellCategory = id;
+                _sellSearch = "";
+                RebuildMarket();
+            }));
 
             // A search looks in every category.
             string category = _sellCategory;
             List<BankItem> matches = sellable
                 .Where(b => filter.Length > 0 ? BankAccess.Name(b.Item).Contains(filter, StringComparison.OrdinalIgnoreCase)
-                    : category == AllCategories || (category == OtherCategory ? b.Item.BankTags.Count == 0 : TagsOf(b).Contains(category)))
+                    : InCategory(b.Item, category))
                 .OrderBy(b => BankAccess.Name(b.Item))
                 .ToList();
             if (filter.Length > 0) _page.AddChild(Text("Search results for \"" + filter + "\" from every category. Click a category to clear the search."));
@@ -526,7 +526,9 @@ internal sealed partial class GuildWindow
             Refresh();
         });
         priceBox.Editable = min != max;
-        _page.AddChild(Row(Short("Price each"), priceBox, IconRect(coin, 18)));
+        _page.AddChild(Row(Short("Price each"), priceBox, IconRect(coin, 18),
+            SetTo("Min", priceBox, min, "Ask the lowest price allowed: " + min.ToString("N0") + " gold each."),
+            SetTo("Max", priceBox, max, "Ask the highest price allowed: " + max.ToString("N0") + " gold each.")));
         Refresh();
         _page.AddChild(total);
 
@@ -546,6 +548,68 @@ internal sealed partial class GuildWindow
         });
         list.CustomMinimumSize = back.CustomMinimumSize = new Vector2(190, 36);
         _page.AddChild(Row(list, back));
+    }
+
+    /// <summary>
+    /// The kinds of item in `items`, as the game sorts the bank (its bank tags), by name, with how many of the
+    /// items are of each kind. Items without a tag are gathered under Other, last.
+    /// </summary>
+    private static List<(string Id, string Name, Texture2D? Icon, int Count)> Categories(IReadOnlyList<Item> items)
+    {
+        List<(string Id, string Name, Texture2D? Icon, int Count)> tabs = items.SelectMany(i => i.BankTags.Select(t => t.BankTag))
+            .GroupBy(t => t.Id)
+            .Select(g => (Id: g.Key, Name: g.First().DisplayName.Message, Icon: (Texture2D?)g.First().Icon, Count: items.Count(i => InCategory(i, g.Key))))
+            .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        int untagged = items.Count(i => i.BankTags.Count == 0);
+        if (untagged > 0) tabs.Add((OtherCategory, "Other", null, untagged));
+        return tabs;
+    }
+
+    private static bool InCategory(Item item, string category) =>
+        category == AllCategories || (category == OtherCategory ? item.BankTags.Count == 0 : item.BankTags.Any(t => t.BankTag.Id == category));
+
+    /// <summary>A row of category tabs that wraps. `selected` is the tab shown as chosen, if any.</summary>
+    private static Control CategoryStrip(List<(string Id, string Name, Texture2D? Icon, int Count)> tabs, string? selected, Action<string> onPick)
+    {
+        var strip = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        strip.AddThemeConstantOverride("h_separation", 4);
+        strip.AddThemeConstantOverride("v_separation", 4);
+        var group = new ButtonGroup();
+        foreach ((string Id, string Name, Texture2D? Icon, int Count) tab in tabs)
+        {
+            string id = tab.Id;
+            Button button = TabButton(tab.Name + " (" + tab.Count + ")", group);
+            button.CustomMinimumSize = new Vector2(0, 32);
+            button.AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled;
+            if (tab.Icon != null)
+            {
+                button.Icon = tab.Icon;
+                button.ExpandIcon = true;
+                button.AddThemeConstantOverride("icon_max_width", 20);
+            }
+            button.SetPressedNoSignal(id == selected);
+            button.Pressed += () => onPick(id);
+            strip.AddChild(button);
+        }
+        return strip;
+    }
+
+    /// <summary>A small button that puts `value` into a number box, such as the lowest price allowed.</summary>
+    private static Button SetTo(string text, SpinBox box, long value, string tip)
+    {
+        Button button = Action(text, "TexturedButton8x", () =>
+        {
+            box.Value = value;
+            // Also replaces anything typed into the box that it had not taken yet.
+            LineEdit edit = box.GetLineEdit();
+            edit.Text = box.Value.ToString("0");
+            edit.Modulate = Colors.White;
+        });
+        button.CustomMinimumSize = new Vector2(60, 32);
+        button.TooltipText = tip;
+        button.Disabled = !box.Editable;
+        return button;
     }
 
     /// <summary>

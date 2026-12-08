@@ -49,6 +49,9 @@ internal static class BankAccess
         return bank == null || gold == null ? 0 : bank.Wallet.GetQuantity(gold);
     }
 
+    /// <summary>How many of this item are in the bank.</summary>
+    public static long Owned(Game game, Item item) => Find(game)?.Inventory.GetQuantity(item) ?? 0;
+
     /// <summary>Everything in the bank with a quantity, as a copy that is safe to keep while the bank changes.</summary>
     public static List<BankItem> Items(Game game)
     {

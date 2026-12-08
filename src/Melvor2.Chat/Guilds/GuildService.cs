@@ -315,14 +315,14 @@ internal sealed class GuildService
 
     /// <summary>
     /// The online guild mates doing exactly this action (each once, at most MaxPartners), from the guilds where
-    /// `feature` is on for me.
+    /// `feature` is on for me, or from all my guilds when no feature is given.
     /// </summary>
-    public List<MemberInfo> FindParty(string actionKey, string feature)
+    public List<MemberInfo> FindParty(string actionKey, string? feature)
     {
         var party = new List<MemberInfo>();
         foreach ((string guildId, List<MemberInfo> members) in Members)
         {
-            if (!FeatureOn(guildId, feature)) continue;
+            if (feature != null && !FeatureOn(guildId, feature)) continue;
             foreach (MemberInfo member in members)
             {
                 if (party.Count >= MaxPartners) return party;
