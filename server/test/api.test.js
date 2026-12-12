@@ -1144,7 +1144,7 @@ test('feature switches: owner only, validated, shown wherever the guild is', asy
   const offOf = async (p) => (await ok(p, 'POST', '/sync', {})).guilds.find((x) => x.id === guild.id).off;
 
   const { features } = await ok(member, 'GET', '/features');
-  assert.deepEqual(features.map((f) => f.id), ['grounds', 'market', 'partyXp', 'partyCombat']);
+  assert.deepEqual(features.map((f) => f.id), ['grounds', 'market', 'partyXp', 'partyCombat', 'raids']);
   assert.equal(features[0].parts.length, 35);
   assert.deepEqual(features[0].parts[0], { id: 'gatehouse', name: 'Gatehouse', group: 'Perimeter' });
   assert.deepEqual(await offOf(member), []);

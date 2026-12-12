@@ -27,6 +27,7 @@ internal static class Features
     public const string Market = "market";
     public const string PartyXp = "partyXp";
     public const string PartyCombat = "partyCombat";
+    public const string Raids = "raids";
 
     /// <summary>Only on "My features": notifications are each player's own business, not the guild's.</summary>
     public const string Notices = "notices";
@@ -45,9 +46,13 @@ internal static class Features
             "Off: you do not get bonus XP when a guild mate does the same action as you. They still get theirs."),
         new Feature(PartyCombat, "Fight together",
             "Off: guild mates fighting the same enemy do not add damage to your fight. Yours still counts in theirs."),
+        new Feature(Raids, "Guild Raids",
+            "Off: the Raids tab is hidden, you get no Raid Requests, the bonus on your equipped Raid Stone stops, and "
+            + "the Guild Tablet's bonuses no longer count for you. Your stones stay yours, and raid rewards already "
+            + "earned still arrive."),
         new Feature(Notices, "Guild notifications",
             "Off: no \"Guild News\" window when you load your save, no notification when a guild mate joins or leaves what you "
-            + "are doing, and no small notifications for sales, new members and unlocked locations. The chat window "
+            + "are doing, no Raid Requests or raid news, and no small notifications for sales, new members and unlocked locations. The chat window "
             + "still lists what happens on the marketplace."),
         new Feature(ChatNotices, "Chat message notifications",
             "Off: a new chat message no longer shows as a small notification in the corner. The chat button still "

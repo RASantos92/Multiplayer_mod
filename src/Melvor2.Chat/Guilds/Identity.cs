@@ -21,7 +21,7 @@ internal sealed class Identity
     /// 5 = adds Guild Grounds: counts of kills, Agility laps and Thieving, item donations, passive bonuses.
     /// 6 = Guild Grounds are shared by the guild: guild mates see how much each member contributed.
     /// </summary>
-    public const int CurrentConsent = 6;
+    public const int CurrentConsent = 7;
 
     public string SteamId { get; }
     public string Key { get; }

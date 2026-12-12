@@ -83,6 +83,9 @@ internal sealed class PartyCombat
     /// <summary>Damage per second the party adds to my fight right now.</summary>
     public double BonusDps { get; private set; }
 
+    /// <summary>Set by the mod from the Guild Tablet's bonuses: this much more shared damage, as a fraction.</summary>
+    public double ExtraDamage { get; set; }
+
     /// <summary>My own figures as last read, for the Players tab.</summary>
     public CombatInfo? Mine { get; private set; }
 
@@ -174,7 +177,7 @@ internal sealed class PartyCombat
             bool missed = Random.Shared.NextDouble() >= fighter.HitChance;
             if (!missed)
             {
-                swing.Carry += fighter.Roll(Random.Shared);
+                swing.Carry += fighter.Roll(Random.Shared) * (1 + Math.Clamp(ExtraDamage, 0, 0.25));
                 int whole = (int)swing.Carry;
                 if (whole <= 0) continue; // Less than 1 damage so far: carried to their next hit.
                 swing.Carry -= whole;

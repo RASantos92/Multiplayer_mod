@@ -95,6 +95,31 @@ internal static class BankAccess
         };
     }
 
+    /// <summary>
+    /// Takes several kinds of item out of the bank (or, with <paramref name="add"/>, puts them in) in one
+    /// all-or-nothing step. Returns null on success, otherwise a reason to show.
+    /// </summary>
+    public static string? Move(Game game, bool add, params (Item Item, int Quantity)[] items)
+    {
+        BankEntity? bank = Find(game);
+        if (bank == null) return "Your bank is not available right now.";
+        var transaction = new InventoryWalletTransaction(bank.Inventory, bank.Wallet);
+        transaction.Items.Options = AddItemFlags.None;
+        foreach ((Item item, int quantity) in items)
+        {
+            if (quantity <= 0) continue;
+            if (add) transaction.Items.Add(item, quantity);
+            else transaction.Items.Remove(item, quantity);
+        }
+        return transaction.Execute() switch
+        {
+            InventoryWalletTransactionResult.Success => null,
+            InventoryWalletTransactionResult.CantAffordItems => "You do not have those items in your bank.",
+            InventoryWalletTransactionResult.NotEnoughInventorySpace => "Your bank is full.",
+            _ => "The game refused the change.",
+        };
+    }
+
     /// <summary>Writes the save now, so a trade that was just applied is on disk before the server is told.</summary>
     public static void SaveNow(Game game) => game.LocalSave();
 }

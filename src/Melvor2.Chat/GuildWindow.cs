@@ -117,18 +117,22 @@ internal sealed partial class GuildWindow
         _manageButton = TabButton("Manage", group);
         _marketButton = TabButton("Marketplace", group);
         _groundsButton = TabButton("Guild Grounds", group);
-        _membersButton.Pressed += () => { _manage = false; _market = false; _grounds = false; RebuildPage(); };
-        _manageButton.Pressed += () => { _manage = true; _market = false; _grounds = false; RefreshDetail(); RebuildPage(); };
+        _raidsButton = TabButton("Raids", group);
+        _membersButton.Pressed += () => { _manage = false; _market = false; _grounds = false; _raids = false; RebuildPage(); };
+        _manageButton.Pressed += () => { _manage = true; _market = false; _grounds = false; _raids = false; RefreshDetail(); RebuildPage(); };
+        _raidsButton.Pressed += OpenRaidsTab;
         _marketButton.Pressed += OpenMarketTab;
         _groundsButton.Pressed += OpenGroundsTab;
         _tabs.AddChild(_membersButton);
         _tabs.AddChild(_manageButton);
         _tabs.AddChild(_marketButton);
         _tabs.AddChild(_groundsButton);
+        _tabs.AddChild(_raidsButton);
         // Spread the tabs evenly across the panel.
-        foreach (Button tab in new[] { _membersButton, _manageButton, _marketButton, _groundsButton })
+        foreach (Button tab in new[] { _membersButton, _manageButton, _marketButton, _groundsButton, _raidsButton })
         {
             tab.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            tab.CustomMinimumSize = new Vector2(110, 36);
         }
         right.AddChild(_tabs);
 
@@ -156,8 +160,18 @@ internal sealed partial class GuildWindow
             ModEntry.Grounds.Changed += OnServiceChanged;
             ModEntry.Grounds.Notice += OnNotice;
         }
+        if (ModEntry.Raids != null)
+        {
+            ModEntry.Raids.Changed += OnServiceChanged;
+            ModEntry.Raids.Notice += OnNotice;
+        }
         _backdrop.TreeExiting += () =>
         {
+            if (ModEntry.Raids != null)
+            {
+                ModEntry.Raids.Changed -= OnServiceChanged;
+                ModEntry.Raids.Notice -= OnNotice;
+            }
             if (ModEntry.Market != null)
             {
                 ModEntry.Market.Changed -= OnServiceChanged;
@@ -208,6 +222,7 @@ internal sealed partial class GuildWindow
         if (_manage && _sinceDetail > 10) RefreshDetail();
         TickMarket(delta);
         TickGrounds(delta);
+        TickRaids(delta);
     }
 
     private void OnServiceChanged()
@@ -265,6 +280,7 @@ internal sealed partial class GuildWindow
             _guildId = guildId;
             _manage = false;
             _marketOffAsk = false;
+            _tabletStone = null;
             GuildInfo? guild = _service.Find(guildId);
             _settingsName = guild?.Name ?? "";
             _settingsDescription = guild?.Description ?? "";
@@ -303,6 +319,13 @@ internal sealed partial class GuildWindow
                 "and items you made, gathered, burned or buried, including while the game was closed. Items you donate there leave " +
                 "your bank for good. Guild mates can see how much you contributed to each task. Each location the guild " +
                 "finishes gives every member a small passive bonus for 30 days.\n\n" +
+                "Guild raids are boss fights with your guild mates. Entering one sends your combat level, damage per " +
+                "second, health, the level of your Raid Stone's skill and how much gold your character has earned " +
+                "in its lifetime (the reward is a share of it). During the fight your game reports the damage you " +
+                "deal and your health every couple of seconds; the others in the raid see them. Making a Raid " +
+                "Stone takes the gems and ore out of your bank for good, and your stones and their bonuses are " +
+                "visible to your guild. In a raid your character really fights the boss and can die, but the mod " +
+                "switches the game's death penalty off for that fight.\n\n" +
                 "It does not send your save or anything about your account. You can delete your guild data at any time."));
             if (!update)
             {
@@ -403,13 +426,18 @@ internal sealed partial class GuildWindow
                 // A tab only shows while its feature is on, for this guild and for me.
                 _marketButton.Visible = _service.FeatureOn(guild.Id, Features.Market);
                 _groundsButton.Visible = _service.FeatureOn(guild.Id, Features.Grounds);
+                // The Raids tab also stays while I am in a raid or have a result to read.
+                _raidsButton.Visible = _service.FeatureOn(guild.Id, Features.Raids) || ModEntry.Raids?.Current != null || ModEntry.Raids?.Result != null;
                 if (!_marketButton.Visible) _market = _selling = false;
                 if (!_groundsButton.Visible) _grounds = false;
-                _membersButton.SetPressedNoSignal(!_manage && !_market && !_grounds);
+                if (!_raidsButton.Visible) _raids = false;
+                _membersButton.SetPressedNoSignal(!_manage && !_market && !_grounds && !_raids);
+                _raidsButton.SetPressedNoSignal(_raids);
                 _manageButton.SetPressedNoSignal(_manage);
                 _marketButton.SetPressedNoSignal(_market);
                 _groundsButton.SetPressedNoSignal(_grounds);
-                if (_grounds) BuildGrounds(guild);
+                if (_raids) BuildRaids(guild);
+                else if (_grounds) BuildGrounds(guild);
                 else if (_market) BuildMarket(guild);
                 else if (_manage) BuildManage(guild);
                 else BuildMembers(guild);

@@ -4,6 +4,7 @@
 
 import { createGroundsStore } from './groundsStore.js';
 import { createMarketStore } from './marketStore.js';
+import { createRaidStore } from './raidStore.js';
 
 const DAY = 24 * 60 * 60;
 const isDup = (e) => e?.code === 11000;
@@ -19,6 +20,7 @@ export function createStore(db) {
 
   const market = createMarketStore(db);
   const grounds = createGroundsStore(db);
+  const raid = createRaidStore(db);
   let initPromise;
 
   /** insertOne that reports a duplicate key as `false` instead of throwing. */
@@ -35,6 +37,7 @@ export function createStore(db) {
   return {
     ...market,
     ...grounds,
+    ...raid,
     /** Create indexes once per process (idempotent on the server). */
     init() {
       initPromise ??= Promise.all([
@@ -50,6 +53,7 @@ export function createStore(db) {
         ratelimits.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
         ...market.marketIndexes(),
         ...grounds.groundsIndexes(),
+        ...raid.raidIndexes(),
       ]).catch((e) => {
         initPromise = undefined;
         throw e;
@@ -266,6 +270,7 @@ export function createStore(db) {
         withMessages ? messages.deleteMany({ guildId }) : null,
         market.purgeMarketOfGuild(guildId),
         grounds.purgeGroundsOfGuild(guildId),
+        raid.purgeRaidOfGuild(guildId),
       ]),
     /** Remove everything that hangs off a player (not the player document itself). */
     purgePlayerChildren: (playerId) =>

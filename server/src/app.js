@@ -6,6 +6,7 @@ import { ObjectId } from 'mongodb';
 import { catalogue, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
+import { createRaid } from './raid.js';
 
 export const PROTOCOL = 1;
 
@@ -29,6 +30,7 @@ export const DEFAULT_LIMITS = {
     message: [10, 10_000], // per player, on top of `write`
     sync: [60, 60_000], // per player
     read: [120, 60_000], // per player
+    raid: [90, 60_000], // per player: a fighter's reports during a raid, instead of `write`
   },
 };
 
@@ -278,8 +280,9 @@ const parseCodes = (v) => String(v ?? '').split(',').map((c) => c.trim().toLower
  *   maxPlayers: when set to a whole number above 0, no new player can register once that many
  *     (not counting banned ones) have.
  *   adminKey: when set, turns on the admin endpoints, which need it in the X-Admin-Key header.
+ * @param {() => number} [o.random] for tests: what raids roll their random rewards with.
  */
-export function createApp({ store, limits = {}, now = () => Date.now(), config = {} }) {
+export function createApp({ store, limits = {}, now = () => Date.now(), config = {}, random = Math.random }) {
   const L = { ...DEFAULT_LIMITS, ...limits, rate: { ...DEFAULT_LIMITS.rate, ...limits.rate } };
   const registerCodes = parseCodes(config.registerCode);
   const adminKeyHash = config.adminKey ? sha256(String(config.adminKey)) : null;
@@ -379,6 +382,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
 
   const market = createMarket({ store, now, guildCtx, requireRank, limits: limits.market });
   const grounds = createGrounds({ store, now, guildCtx, requireRank, limits: limits.grounds });
+  const raid = createRaid({ store, now, guildCtx, requireRank, limits: limits.raid, random });
 
   // ----- handlers: (ctx) => body | reply(status, body) -----
   // ctx = { me, player, params, query, body, headers, ip }
@@ -431,6 +435,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       if (await market.hasUnfinished(me)) {
         throw conflict('market_pending', 'Cancel your marketplace listings and let the game collect what is waiting for you first');
       }
+      await raid.playerGone(me, { deleteStones: true });
       await store.purgePlayerChildren(me);
       await store.deletePlayer(me);
       return { ok: true };
@@ -488,7 +493,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         store.requestsOf(me),
       ]);
       await market.sweep();
-      const claims = await market.pendingClaims(me);
+      const [claims, raids] = await Promise.all([market.pendingClaims(me), raid.summaries(memberships.map((m) => m.guild), me, t)]);
 
       // Guild Grounds belong to the guild. Counts (kills, laps, thieving) ride along and go to every
       // guild I am in; each numbered batch is applied once.
@@ -537,6 +542,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           // The game takes the largest of each bonus over my guilds, so nothing counts twice.
           groundsRev: grounds.revOf(groundsOf[i], t),
           bonuses: grounds.bonusesOf(groundsOf[i], t),
+          // Guild raids: level, tablet bonuses, and the raids open or being fought. Left out while off.
+          ...(raids[i] ? { raid: raids[i] } : {}),
           members: sortMembers(byGuild.get(String(guild._id))),
         })),
         claims,
@@ -582,6 +589,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       const { steamId, player } = await adminPlayer(ctx);
       await store.setBanned(steamId, true);
       await market.closeListings({ sellerId: steamId }, 'cancelled');
+      await raid.playerGone(steamId);
       const owned = (await store.membershipsOf(steamId)).filter((m) => m.guild.ownerId === steamId).map((m) => m.guild);
       await store.purgePlayerChildren(steamId);
       // Keep them on the roster of guilds they own, so those guilds stay consistent until they are dealt with.
@@ -641,6 +649,13 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         players.push({ id: p._id, name: p.name, banned: p.banned === true, lastSeen: ms(p.lastSeen), guilds });
       }
       return { players };
+    },
+
+    // What the raid cheat limits turned down, newest first: for everyone, or for one player.
+    async adminRaidRefusals(ctx) {
+      await adminAuth(ctx);
+      const steamId = ctx.body.steamId === undefined ? null : vSteamId(ctx.body.steamId);
+      return { refusals: await raid.refusals(steamId) };
     },
 
     async searchGuilds({ query }) {
@@ -710,6 +725,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         // Games reload a page when its number moves.
         if (changed.includes('market')) await store.bumpMarket(ctx.gid);
         if (changed.some((key) => key === 'grounds' || key.startsWith('grounds:'))) await store.bumpGrounds(ctx.gid);
+        // The tablet's bonuses stop and start with raids, and one of them changes the Guild Grounds amounts.
+        if (changed.includes('raids')) await Promise.all([store.bumpRaid(ctx.gid), store.bumpGrounds(ctx.gid)]);
         guild = { ...guild, featuresOff: offKeys(after) };
       }
       return { guild: guildOut(guild, { rank: 'owner' }) };
@@ -830,6 +847,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       await store.deleteMember(ctx.gid, me);
       await market.closeListings({ guildId: ctx.gid, sellerId: me }, 'left_guild');
       await store.deleteOffers({ guildId: ctx.gid, buyerId: me });
+      await raid.memberLeft(ctx.gid, me);
       await grounds.memberLeft(ctx.gid);
       return { ok: true };
     },
@@ -843,6 +861,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       await store.deleteMember(ctx.gid, t.target);
       await market.closeListings({ guildId: ctx.gid, sellerId: t.target }, 'left_guild');
       await store.deleteOffers({ guildId: ctx.gid, buyerId: t.target });
+      await raid.memberLeft(ctx.gid, t.target);
       await grounds.memberLeft(ctx.gid);
       return { ok: true };
     },
@@ -911,6 +930,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['POST', 'admin/delete-guild', h.adminDeleteGuild, { auth: false }],
     ['POST', 'admin/find-player', h.adminFindPlayer, { auth: false }],
     ['POST', 'admin/stats', h.adminStats, { auth: false }],
+    ['POST', 'admin/raid-refusals', h.adminRaidRefusals, { auth: false }],
     ['GET', 'me', h.me],
     ['GET', 'features', h.features],
     ['POST', 'testers', h.setTesters],
@@ -936,7 +956,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['GET', 'guilds/:id/messages', h.history],
     ...market.routes,
     ...grounds.routes,
-  ].map(([method, pattern, fn, opts]) => ({ method, parts: pattern.split('/'), fn, auth: opts?.auth !== false }));
+    ...raid.routes,
+  ].map(([method, pattern, fn, opts]) => ({ method, parts: pattern.split('/'), fn, auth: opts?.auth !== false, bucket: opts?.bucket }));
 
   function match(method, segs) {
     let pathMatched = false;
@@ -984,7 +1005,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         if (player.banned) throw banned();
         ctx.me = steamId;
         ctx.player = player;
-        await rate(steamId, req.method === 'GET' ? 'read' : 'write');
+        await rate(steamId, route.bucket ?? (req.method === 'GET' ? 'read' : 'write'));
       }
       const out = await route.fn(ctx);
       return out && typeof out.status === 'number' && out.body ? out : { status: 200, body: out };

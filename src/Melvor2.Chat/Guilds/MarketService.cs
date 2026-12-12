@@ -82,6 +82,27 @@ internal sealed class MarketService
 
     public bool HasClaims => _claims.Count > 0 && _claims.Keys.Any(id => !_confirming.Contains(id));
 
+    /// <summary>Claim ids from the guild chest the player has asked to collect.</summary>
+    private readonly HashSet<string> _collect = new();
+
+    /// <summary>
+    /// The guild chest: raid rewards waiting to be collected. Unlike everything else the server holds for me,
+    /// these stay there until the player collects them.
+    /// </summary>
+    public List<MarketClaim> Chest => _claims.Values.Where(c => c.Kind == "chest" && !_confirming.Contains(c.Id) && !_applied.Contains(c.Id)).ToList();
+
+    /// <summary>Collects one thing from the guild chest: it goes into the bank on the next tick.</summary>
+    public void Collect(string claimId)
+    {
+        if (!_claims.ContainsKey(claimId)) return;
+        _collect.Add(claimId);
+        _retryAfter.Remove(claimId);
+        Changed?.Invoke();
+    }
+
+    /// <summary>True between the player asking for a chest item and it reaching the bank.</summary>
+    public bool Collecting(string claimId) => _collect.Contains(claimId);
+
     public MarketService(GuildService guilds)
     {
         _guilds = guilds;
@@ -147,7 +168,9 @@ internal sealed class MarketService
     private void OnSynced(JsonElement body)
     {
         foreach (JsonElement guild in body.Items("guilds")) _serverRev[guild.Str("id")] = guild.Long("marketRev");
+        int chest = Chest.Count;
         foreach (JsonElement c in body.Items("claims")) AddClaim(c);
+        if (Chest.Count != chest) Changed?.Invoke();
     }
 
     private void AddClaim(JsonElement c)
@@ -352,6 +375,8 @@ internal sealed class MarketService
         {
             if (_confirming.Contains(claim.Id)) continue;
             if (_retryAfter.TryGetValue(claim.Id, out DateTime after) && now < after) continue;
+            // The guild chest waits for the player; a chest item applied earlier only needs confirming.
+            if (claim.Kind == "chest" && !_collect.Contains(claim.Id) && !_applied.Contains(claim.Id)) continue;
             Apply(game, claim);
         }
     }
@@ -396,6 +421,15 @@ internal sealed class MarketService
                     _ => ".",
                 };
                 break;
+            case "raid":
+                // Raid gold goes straight into the bank, so it is never counted as gold earned (see RaidGold).
+                error = BankAccess.Exchange(game, null, 0, null, 0, claim.Gold, 0);
+                done = "Raid reward: " + claim.Gold.ToString("N0") + " gold for defeating " + claim.Other + ".";
+                break;
+            case "chest":
+                error = item == null ? "Your game does not have this item." : BankAccess.Exchange(game, item, qty, null, 0, 0, 0);
+                done = "Collected " + qty.ToString("N0") + " " + name + " from the guild chest.";
+                break;
             default:
                 return; // A kind from a newer version: leave it for a newer mod.
         }
@@ -403,8 +437,10 @@ internal sealed class MarketService
         if (error != null)
         {
             // Usually a full bank. The claim stays on the server; try again in a minute.
-            if (!_retryAfter.ContainsKey(claim.Id)) Notice?.Invoke("Could not collect " + name + " from the marketplace: " + error);
+            if (!_retryAfter.ContainsKey(claim.Id) || claim.Kind == "chest") Notice?.Invoke("Could not collect " + name + ": " + error);
             _retryAfter[claim.Id] = DateTime.UtcNow.AddSeconds(60);
+            // A chest item that did not fit waits for the player to ask again.
+            if (_collect.Remove(claim.Id)) Changed?.Invoke();
             return;
         }
 
@@ -412,9 +448,11 @@ internal sealed class MarketService
         _applied.Add(claim.Id);
         if (_applied.Count > 500) _applied.RemoveRange(0, _applied.Count - 500);
         SaveJournal();
+        _collect.Remove(claim.Id);
         Notice?.Invoke(done);
         Applied?.Invoke(claim, item);
         Confirm(claim);
+        if (claim.Kind == "chest") Changed?.Invoke();
     }
 
     private void Confirm(MarketClaim claim)

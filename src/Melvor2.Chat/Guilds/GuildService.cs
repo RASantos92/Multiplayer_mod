@@ -229,8 +229,15 @@ internal sealed class GuildService
         if (!_syncing && _sinceSync >= interval) Sync();
     }
 
+    /// <summary>Ask for a sync within a few seconds, because something just changed on the server (a raid ended).</summary>
+    public void SyncSoon() => _syncSoon = true;
+
+    /// <summary>Set by the mod while I am in a raid's waiting area or fight: Raid news should not wait a minute.</summary>
+    public bool Raiding { get; set; }
+
     private double SyncInterval()
     {
+        if (Raiding) return PartySync;
         if (Active && SinceInput < AwaySeconds) return FastSync;
         if (CombatParty) return CombatSync;
         if (Party || _seeking > 0 || (Active && SinceInput < GoneSeconds)) return PartySync;

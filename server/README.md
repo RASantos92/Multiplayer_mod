@@ -61,6 +61,7 @@ node scripts/admin.mjs ban 7656119xxxxxxxxxx
 node scripts/admin.mjs unban 7656119xxxxxxxxxx
 node scripts/admin.mjs delete-guild "Guild name"
 node scripts/admin.mjs reset 7656119xxxxxxxxxx
+node scripts/admin.mjs refusals [7656119xxxxxxxxxx]
 ```
 
 - **count** shows how many players have registered, how many were online in the last 5 minutes, day and week, and whether new players can still join (anyone, with the code, or closed because `MAX_PLAYERS` is reached).
@@ -68,6 +69,8 @@ node scripts/admin.mjs reset 7656119xxxxxxxxxx
 - **ban** locks that Steam account out of guilds. The player is removed from the guilds they are in, and their chat messages, marketplace listings, offers, requests and invites are removed. Guilds they own are left alone and listed so you can delete the ones that should go. Items they had listed wait for them and come back if you unban them. A ban does not stop the same person using a different Steam account.
 - **delete-guild** removes a guild the same way its owner disbanding it would: listed items go back to their sellers. It cannot be undone.
 - **reset** is for a player who reinstalled Windows or moved to a new PC and sees "This Steam account already enabled guilds on another PC". It forgets their old key; they click **Enable Guilds** again and keep their guilds and anything waiting on the marketplace. Only do this for someone you are sure owns that Steam account, because whoever enables guilds with that Steam ID next gets the account.
+
+- **refusals** lists what the raid limits turned down, newest first, for everyone or for one Steam ID: the kind (`damage`, `dps`, `too_fast`, `gold_first`, `gold_decreased`, `gold_growth`), the player, what was reported and what was accepted. It is a record to look at, nothing more: the server never bans by itself. Occasional entries are normal (a lost reply makes a game report the same damage twice).
 
 For lower latency, set the function region near the Atlas cluster in the Vercel project under **Settings**, **Functions**.
 
@@ -203,7 +206,7 @@ A game id is `<Namespace>:<LocalId>`, where each part starts with an upper-case 
 
 ### Feature switches
 
-A guild's owner can switch parts of the mod off for the whole guild. The list lives in `src/features.js`: `grounds` (Guild Grounds), `market` (Marketplace), `partyXp` (Train together) and `partyCombat` (Fight together). A feature can have parts with their own switch, written `feature:part`; every Guild Grounds location is one, for example `grounds:moat`.
+A guild's owner can switch parts of the mod off for the whole guild. The list lives in `src/features.js`: `grounds` (Guild Grounds), `market` (Marketplace), `raids` (Guild Raids), `partyXp` (Train together) and `partyCombat` (Fight together). A feature can have parts with their own switch, written `feature:part`; every Guild Grounds location is one, for example `grounds:moat`.
 
 | Method and path | Who | Body | Result |
 | --- | --- | --- | --- |
@@ -214,6 +217,7 @@ Only what is off is stored, so a guild has everything on until its owner says ot
 
 - **`market` off:** every listing in the guild ends and its items go back to the seller as a `return` claim with reason `market_closed`; open offers are removed. `GET /guilds/:id/market` answers with empty lists and `off: true`; listing, buying and offering answer `403 feature_off`. Taking a listing down, withdrawing an offer and confirming or failing a claim keep working, so nothing in progress is stranded.
 - **`grounds` off, or one location off:** paused. It gives no bonus, takes no counts or donations (a donation is answered with `accepted: 0`, so the game puts the items back) and cannot finish. Progress and a running bonus are kept and count again once it is back on; the days of a bonus keep running meanwhile. Locations that are off are left out of `GET /guilds/:id/grounds`; with `grounds` off the reply has no tiers and `off: true`.
+- **`raids` off:** no stones can be made or put into the tablet and no raid can be opened, joined or started (`403 feature_off`); the tablet's bonuses count for nothing, including the one that lowers Guild Grounds amounts; the guild's entry in `/sync` has no `raid`. `GET /guilds/:id/raid` still answers, with `off: true`, and a stone can still be taken out of the tablet. Stones, raid XP and rewards already handed out are kept.
 - **`partyXp`, `partyCombat`:** the server only stores these. Each game leaves out the guild mates of a guild that has them off when it works out its own bonus.
 
 A switch that changes moves the guild's `marketRev` or `groundsRev`, so open games reload. Games from before the switches ignore the new fields and see an empty marketplace or fewer locations.
@@ -230,6 +234,40 @@ Tasks at locations that a guild works through together. A task needs its listed 
 Counts ride on `/sync`: the body may carry `grounds: {seq, counts: {counterId: {objectId: n}}}`, how much the game's own per-object counters grew (for example `MelvorBase:CombatEnemyKilled` per monster, `MelvorBase:SmithingItemGained` per item). A task names its counter in `stat` and, usually, the objects that count in `ids`. A batch is applied once per `seq` (numbers must go up), to every guild the player is in, and the reply carries `groundsAck: seq`. Each guild in the `/sync` reply has its `groundsRev` (changes when progress does, and when a location's tasks come back or its bonus ends) and `bonuses: [{id, value}]` for the locations whose bonus is on; the game takes the largest of each bonus over the player's guilds, so nothing counts twice. Nothing is verified: the server cannot see anyone's game.
 
 Leaving, being kicked or a guild disbanding does not touch a player's progress, but the bonuses only apply while they are in at least one guild. Deleting your data removes your progress. Donated items are never returned.
+
+### Guild Raids (mod v0.10)
+
+Guild members fight one boss together for weekly rewards. Every fighter's game fights its own copy of the boss; the server owns the raid: the boss's health, who is in it, who is alive, and the result. A game reports damage, never a win. The content (stone recipes, the five levels, the guild bonuses, the raid level curve) is in `src/raidData.js`, and the resources level 3 hands out in `src/raidResources.js`; change numbers there and deploy. Never rename or reuse a stone skill or bonus id that has been live. The gem amounts in `GEM_COST` are provisional (scaled by gold value until geode drop weights are known).
+
+| Method and path | Who | Body | Result |
+| --- | --- | --- | --- |
+| `GET /guilds/:id/raid` | members | | `{rev, off?, unlocked, level, xp, xpNeed, goldBonus, weekEnd, weekly, cleared: [levels], rules: {minParty, maxParty, tabletSlots, maxStones, bonusCap, playerBonus, levels}, recipes: [{skill, name, gem, ore, qty, skills, interval}], bonusList, bonuses: [{id, value}], stones, tablet, fights}`. `stones` are the caller's, `tablet` the guild's; a stone is `{id, skill, ownerId, ownerName, l4: {kind, value} or null, l5: {id, value} or null, tablet: guildId or null}`. `fights` are the raids that are open or being fought, in the shape below. |
+| `POST /guilds/:id/raid/stones` | members | `{skill, nonce}` | `201 {stone}`. The game has already removed the gems and ore. The same `nonce` always gives the same stone. The guild's first stone sets `raidUnlocked`. At most 60 stones per player. |
+| `DELETE /raid/stones/:stoneId` | owner of the stone | | `{ok}`. Not while it is in a tablet or in a raid. |
+| `POST /guilds/:id/raid/tablet` | members | `{stone, on}` | `{ok, bonuses}`. `on: true` puts the caller's stone into this guild's tablet (50 slots, `409 tablet_full`); `on: false` takes it out (also the owner and officers, for anyone's stone). |
+| `POST /guilds/:id/raid/fights` | members | `{level, boss: {id, area, name}, stone, combat: {level, dps, maxHp}, gold, skillLevel}` | `201 {fight}`. Opens a waiting area; the caller leads it. `409 raids_locked` before the guild's first stone, `409 already_raiding`, `409 stone_in_tablet`. |
+| `POST /guilds/:id/raid/fights/:fightId/join` | members | `{stone, combat, gold, skillLevel}` | `{fight}`. `409 raid_full` (5 players), `409 raid_started`. |
+| `POST /guilds/:id/raid/fights/:fightId/invite` | someone in the waiting area | `{players?: [ids]}` | `{ok, invited}`. A Raid Request to the guild mates seen in the last 150 seconds (or only those named); they find it in `/sync`. |
+| `POST /guilds/:id/raid/fights/:fightId/start` | the leader | | `{fight}`. Needs 2 players who are still reporting. Sizes the boss and starts the guild's week if it has none. |
+| `POST /guilds/:id/raid/fights/:fightId/tick` | a fighter | `{dmg, hp, maxHp}` (may be empty in the waiting area) | `{now, fight}`. The report a game sends about every 2 seconds. Has its own rate limit. |
+| `POST /guilds/:id/raid/fights/:fightId/leave` | a fighter | | `{ok}`. Out of the waiting area, or out of the fight for good. |
+
+A fight is `{id, guildId, level, state, leaderId, boss, bossLevel, mult, hp, maxHp, damage, startedAt, endedAt, reason, invited, fighters: [{id, name, level, hp, maxHp, alive, left, dps, damage, helper, skill}], reward?, cleared?}`. `state` is `waiting`, `fighting`, `won`, `lost` (`reason` `wiped` or `timeout`) or `void` (`reason` `too_fast`). `damage` is how much a fighter's damage counts (1 plus the guild's raid damage bonus); the game multiplies what it reports by it. `reward` is the caller's once the raid is won: `{gold, item?, qty?, l4?, l5?}`.
+
+**How a raid is decided**
+
+- **The boss.** At the start each fighter's damage per second is clamped between a floor and a ceiling for their combat level (`RAID_LIMITS.dpsFloor`, `dpsCeil`). The boss gets the sum of those times the level's planned seconds (90 to 240) times its multiplier (1, 1, 1.05, 1.05, 1.1) as health, and the party's average combat level times the multiplier as level. Reporting a lower figure gives a weaker boss but caps the fighter's damage just as low, so the fight takes as long either way.
+- **Damage.** A report is accepted up to the fighter's damage per second x the time since their last report x 1.5 (x the raid damage bonus). The rest is dropped and recorded.
+- **Winning.** The boss's health reaching 0 with at least one fighter alive and present ends the raid as `won`, unless that took less than half the planned time: then it is `void`, nobody is rewarded, and it is recorded. Everyone dead or gone is `lost`; so is a fight still going after 6 times the planned time.
+- **Presence.** A fighter who has not reported for 15 seconds has left, for good, and gets nothing. A fighter reporting 0 health is dead: their later damage counts for nothing, but they stay and are rewarded with the others.
+- **Rewards** are worked out here when the raid is won, once per player, level and week (`raidClears`, unique on player, level and week end), and handed out as claims (the same mechanism as the marketplace): kind `raid` for the gold (applied by the game straight away) and kind `chest` for level 3's resources (applied when the player collects them). Gold is the level's share of the fighter's accepted lifetime gold, raised by the guild's raid level (1% per 5 levels) and its raid gold bonus, and always inside the level's floor and ceiling. Whoever already cleared the level this week is a helper: no reward, no raid XP.
+- **Lifetime gold** is what the game reports when it enters a raid. It is accepted only as far as it is believable: a first report up to a fixed limit, never lower than before, and growing by at most 2,000,000 or 25% of the last accepted value per day, whichever is more. Rewards use the accepted value as it was when the fighter entered.
+- **Stone bonuses and guild raid XP** only come from raids accepted here. A stone earns its level 4 bonus once and its level 5 bonus once (`l4`, `l5`, set only while empty). The level 5 bonus is picked per guild and week from the guild id and week number.
+- **Refusals.** Everything the limits turn down is written to `raidRefusals` with the player and the numbers (see `admin.mjs refusals`). Nothing is banned automatically.
+
+Raids ride on `/sync` too: each guild in the reply has `raid: {rev, unlocked, level, weekEnd, bonuses: [{id, value}], fights: [{id, level, state, leader, boss, players, mine, invited}]}` (left out while raids are off). `rev` changes when the raid view does. `invited` is the Raid Request. The tablet bonus `groundsNeed` lowers every Guild Grounds amount of that guild; the others (`coopDps`, `coopXp`, `coopInterval`) are applied by each game.
+
+A member leaving or being kicked takes their stones out of that guild's tablet and them out of its raids. Banning a player, or a player deleting their data, also removes their raid records; deleting your data deletes your stones.
 
 ### Tester chat (mod v0.6.1)
 
@@ -268,7 +306,7 @@ The admin `count` command shows how many players are in the tester chat. To remo
 - Description: up to 200 characters. Message: 1 to 300 characters. Player name: 1 to 32 characters. Control characters are removed from all three; tabs and line breaks become spaces.
 - Status action: game ids up to 80 characters, display name 1 to 60 characters. Profile: up to 60 skills (level 0 to 1000) and 40 gear slots (quantity 0 to 1000000000), body up to 16 KB.
 - At most 10 pending join requests per player, 20 pending invites per player and 100 pending requests and invites per guild.
-- Rate limits, counted in MongoDB: 60 writes per minute and 10 messages per 10 seconds per player, 60 syncs per minute per player, 120 reads per minute per player, 30 registrations per hour per IP address.
+- Rate limits, counted in MongoDB: 60 writes per minute and 10 messages per 10 seconds per player, 60 syncs per minute per player, 120 reads per minute per player, 90 raid reports per minute per player, 30 registrations per hour per IP address.
 - Messages are deleted automatically after 14 days.
 
 ## Data
@@ -283,5 +321,11 @@ Database `melvor2guilds` (or `MONGODB_DB`). Indexes are created on the first req
 | `requests` | `guildId`, `playerId`, `kind` (`request` or `invite`), `by`, `at` | unique `guildId + playerId`; `playerId + kind` |
 | `messages` | `guildId`, `playerId`, `name`, `body`, `at` | `guildId + at`; `playerId`; `at` expiring after 14 days |
 | `ratelimits` | `_id` (bucket, player, window), `n`, `expireAt` | `expireAt` expiring |
+| `raidStones` | `ownerId`, `ownerName`, `skill`, `madeIn`, `tablet` (guild id or null), `l4`, `l5`, `nonce`, `createdAt` | see `raidStore.js` |
+| `raidFights` | `guildId`, `level`, `state`, `leaderId`, `boss`, `players`, `f` (fighters by player id), `invited`, `maxHp`, `hp`, `bossLevel`, `damage`, `week`, `weekEnd`, `startedAt`, `endedAt`, `reason`, `settled`, `rewards`, `expireAt` | see `raidStore.js`; `expireAt` expiring (a waiting area after 10 minutes unused, a finished raid after 30 days) |
+| `raidClears` | `playerId`, `level`, `until` (week end), `fightId`, `at` | unique `playerId + level + until`; expiring |
+| `raidRefusals` | `kind`, `playerId`, `at`, and the numbers | see `raidStore.js` |
+
+Raids also keep `raidUnlocked`, `raidXp`, `raidEpoch`, `raidRev` and `raidBonus` on the guild document and `raidGold {v, at}` (the last accepted lifetime gold) on the player.
 
 `guilds.ownerId` decides who the owner is. No multi-document transactions are used; operations are ordered so that an interrupted one can be repeated.
