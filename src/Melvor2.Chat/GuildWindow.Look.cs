@@ -31,7 +31,7 @@ internal sealed partial class GuildWindow
         var preview = new HBoxContainer();
         preview.AddThemeConstantOverride("separation", 10);
         if (mine != null) preview.AddChild(Looks.Picture(mine, 64));
-        preview.AddChild(shown);
+        preview.AddChild(Grow(shown));
         _page.AddChild(preview);
 
         _page.AddChild(Heading("Name colour"));

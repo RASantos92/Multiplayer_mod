@@ -815,7 +815,7 @@ internal sealed partial class GuildWindow
             Label who = Text(member.Name);
             who.AddThemeFontSizeOverride("font_size", 20);
             Looks.Tint(who, Looks.ColorOf(_service, member));
-            _page.AddChild(Row(Looks.Picture(portrait, 96), who));
+            _page.AddChild(Row(Looks.Picture(portrait, 96), Grow(who)));
         }
 
         _page.AddChild(Heading("Right now"));
