@@ -14,11 +14,12 @@ namespace Melvor2.Chat;
 ///   - Raid Stones: the crafting screen (pick a stone on the left, see what it costs and gives on the right),
 ///     and my stones with the Raid Stone slot of the loadout I am wearing;
 ///   - Guild Tablet: the round tablet with its 50 slots and the bonuses it gives the guild;
+///   - Info: how the whole raid system works, with this guild server's own numbers;
 ///   - while I am in a raid: the waiting area, then the fight with one box per fighter.
 /// </summary>
 internal sealed partial class GuildWindow
 {
-    private enum RaidPage { Raids, Stones, Tablet }
+    private enum RaidPage { Raids, Stones, Tablet, Info }
 
     /// <summary>Slots per row of the round Guild Tablet: 50 in all.</summary>
     private static readonly int[] s_tabletRows = { 4, 6, 8, 7, 7, 8, 6, 4 };
@@ -115,7 +116,7 @@ internal sealed partial class GuildWindow
 
         var pages = new HBoxContainer();
         pages.AddThemeConstantOverride("separation", 4);
-        foreach ((RaidPage page, string name) in new[] { (RaidPage.Raids, "Raids"), (RaidPage.Stones, "Raid Stones"), (RaidPage.Tablet, "Guild Tablet") })
+        foreach ((RaidPage page, string name) in new[] { (RaidPage.Raids, "Raids"), (RaidPage.Stones, "Raid Stones"), (RaidPage.Tablet, "Guild Tablet"), (RaidPage.Info, "Info") })
         {
             RaidPage target = page;
             Button button = Action(name, _raidPage == page ? "TexturedActionButtonGreen8x" : "TexturedButton8x", () =>
@@ -123,7 +124,7 @@ internal sealed partial class GuildWindow
                 _raidPage = target;
                 RebuildMarket();
             });
-            button.CustomMinimumSize = new Vector2(150, 32);
+            button.CustomMinimumSize = new Vector2(130, 32);
             pages.AddChild(button);
         }
         _page.AddChild(pages);
@@ -135,6 +136,9 @@ internal sealed partial class GuildWindow
                 break;
             case RaidPage.Tablet:
                 BuildTablet(game, guild, raid, view);
+                break;
+            case RaidPage.Info:
+                BuildRaidInfo(game, view);
                 break;
             default:
                 BuildRaidList(game, guild, raid, view);
@@ -178,6 +182,180 @@ internal sealed partial class GuildWindow
         if (hours >= 48) return hours / 24 + " days";
         if (hours >= 2) return hours + " hours";
         return Math.Max(1, ms / 60000) + " minutes";
+    }
+
+    // ---- how it all works ----
+
+    private void InfoSection(string title, params string[] lines)
+    {
+        _page.AddChild(new HSeparator());
+        Label head = Short(title);
+        head.AddThemeFontSizeOverride("font_size", 18);
+        head.Modulate = new Color(0.95f, 0.8f, 0.4f);
+        _page.AddChild(head);
+        foreach (string line in lines)
+        {
+            Label bullet = Short("-");
+            bullet.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
+            bullet.Modulate = s_dim;
+            _page.AddChild(Row(bullet, Grow(Text(line))));
+        }
+    }
+
+    /// <summary>
+    /// The Info page: everything about raids in one place. The numbers (party size, levels, rewards, stone
+    /// costs, bonuses) come from the guild server's answer, so they stay right when the server is retuned.
+    /// </summary>
+    private void BuildRaidInfo(Game game, RaidView view)
+    {
+        _page.AddChild(Text("Guild raids are boss fights you do together with your guild mates, every week, for gold, resources and lasting bonuses. "
+            + "This page explains the whole system."));
+
+        InfoSection("The short version",
+            "Create a Raid Stone and equip it (Raid Stones page).",
+            "Open a raid level (Raids page) and send a Raid Request to call your guild mates into the waiting area.",
+            "The raid begins when the player who opened it clicks Start the raid. That needs at least " + view.MinParty + " players in the waiting area, the opener included.",
+            "Everyone fights the same boss. Win with at least one fighter standing and everyone who stayed is rewarded.",
+            "Each level rewards you once a week. Levels 4 and 5 put lasting bonuses on your stone.");
+
+        InfoSection("Raid Stones",
+            "You need a Raid Stone, equipped in the loadout you are wearing, to enter a raid. Without one you cannot open or join.",
+            "A stone is made from one kind of gem and the same number of one kind of ore. The pair decides the stone's skill. There is a stone for every skill, "
+                + "one for Combat (all combat skills) and one for passive activities (Farming and Ranching). The table at the bottom of this page lists them all.",
+            "Rarer gems need fewer. Creating a stone takes the gems and ore out of your bank for good.",
+            "Your guild unlocks raids the moment any member creates its first stone.",
+            "Every loadout has its own Raid Stone slot. Equip puts a stone into the slot of the loadout you are wearing now; switch loadout and the slot "
+                + "of that loadout applies. The slot is on the Raid Stones page, not on the game's equipment screen: a stone is not a game item.",
+            "A stone can earn two bonuses, each only once, and it keeps them for good: your bonus at raid level 4 and a guild bonus at raid level 5.",
+            "Your bonus (" + view.PlayerBonus + "% XP or a " + view.PlayerBonus + "% shorter interval in the stone's skill) only applies while the stone is equipped in the loadout you are wearing.",
+            "A stone that has both bonuses can still be used to raid. You can own several stones, and destroy ones you do not want.");
+
+        InfoSection("The Guild Tablet",
+            "A round tablet with " + view.TabletSlots + " slots, shared by the whole guild.",
+            "A stone's guild bonus counts for every member, but only while the stone sits in the tablet.",
+            "Bonuses of the same kind add up, to " + view.BonusCap + "% at most.",
+            "A stone in the tablet gives its owner nothing and cannot be used to raid: it is either equipped or in the tablet.",
+            "Any member can place their own stones in the tablet, and take their own stones out again at any time.",
+            "The guild's owner and officers manage the tablet: they can take out anyone's stone. A stone taken out goes back to the player it belongs to.",
+            "A regular member can only move the stones they placed themselves.",
+            "If you leave the guild, your stones come out of its tablet and stay yours.");
+
+        InfoSection("The week",
+            "There are " + view.Levels.Count + " raid levels. You can be rewarded for each level once a week.",
+            "The guild's week starts with its first raid and runs 7 days from then, over and over.",
+            "After you have cleared a level you can still join it to help others. Helping gives you no reward and earns the guild no raid XP for you.");
+
+        InfoSection("Starting a raid",
+            "A raid needs at least " + view.MinParty + " players and holds " + view.MaxParty + ". It cannot be done alone.",
+            "Click Open next to a level. That opens a waiting area, and your game picks the boss.",
+            "Send Raid Request asks every guild mate who is online. They get a small window with a button that takes them to the waiting area, or to the "
+                + "Raid Stones page if they have no stone equipped. It reaches them within about a minute.",
+            "Only the player who opened the raid can start it, and only once at least " + view.MinParty + " players are in the waiting area. It never starts by itself.",
+            "If the opener leaves the waiting area, the lead passes to the player who joined next.",
+            "A waiting area nobody uses closes by itself after 10 minutes.");
+
+        InfoSection("The fight",
+            "The boss is the strongest monster of a random combat area.",
+            "When the raid starts, your character stops what it is doing and fights the boss in your own game, with all of your damage.",
+            "Everyone's damage comes off one shared health bar, kept by the guild server. Your game reports your damage and health every couple of seconds.",
+            "The boss's health is sized for the whole party: about as much as everyone together deals in the level's planned time (see the table below).",
+            "The boss's strength follows the party's average combat level, raised by the level's percentage.",
+            "The raid is won when the boss falls while at least one fighter is still standing.",
+            "It is lost when every fighter has fallen or left, or when the fight drags on to 6 times its planned time. Losing costs nothing; try again.");
+
+        InfoSection("Dying and leaving",
+            "If you die you stay in the raid and watch. If the others win, you are rewarded like everyone else.",
+            "Everyone in the raid is told when a fighter falls or leaves, and that fighter's box shows a skull and crossbones.",
+            "The mod switches the game's death penalty off for the raid fight, so dying there should not cost you an item.",
+            "Leaving gives no reward. All of these count as leaving: the Leave button, stopping combat, fighting something else, starting another action, "
+                + "closing the game, and pausing or losing the connection for more than about 15 seconds.",
+            "Once you have left a fight you cannot come back into it.");
+
+        InfoSection("Rewards",
+            "Gold on every level: a share of all the gold your character has earned in its lifetime. Every level also has a smallest and a largest amount.",
+            "Level 3 adds resources from your stone's skill, worth as much as the gold, chosen from what you have unlocked. They wait in the guild chest "
+                + "(Raids page and the top of the Marketplace) until you click Collect. The Combat and Passive stones give none.",
+            "Level 4 adds your stone's own bonus: " + view.PlayerBonus + "% XP or a " + view.PlayerBonus + "% shorter interval in its skill.",
+            "Level 5 adds a guild bonus to your stone, which only counts in the Guild Tablet. One bonus is picked for the guild each week; every stone that "
+                + "clears level 5 that week gets that one.",
+            "The gold is fixed when you enter the raid and arrives in your bank shortly after the win.");
+
+        var levels = new GridContainer { Columns = 5, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        levels.AddThemeConstantOverride("h_separation", 16);
+        levels.AddThemeConstantOverride("v_separation", 3);
+        foreach (string head in new[] { "Level", "Gold", "At least / at most", "Boss", "Also" }) levels.AddChild(InfoCell(head, true));
+        foreach (RaidLevel info in view.Levels)
+        {
+            levels.AddChild(InfoCell(info.Level.ToString(), false));
+            levels.AddChild(InfoCell(info.Percent.ToString("0.##") + "% of gold earned", false));
+            levels.AddChild(InfoCell(info.Floor.ToString("N0") + " / " + info.Ceil.ToString("N0"), false));
+            levels.AddChild(InfoCell("about " + info.Seconds + " s" + (info.Mult > 1 ? ", +" + Math.Round((info.Mult - 1) * 100) + "%" : ""), false));
+            levels.AddChild(InfoCell(info.Extra switch { "resources" => "Resources", "player" => "Stone bonus", "guild" => "Guild bonus", _ => "" }, false));
+        }
+        _page.AddChild(levels);
+
+        InfoSection("Guild bonuses a stone can earn (level 5)",
+            view.BonusList.Select(b => BonusText(view, b.Id, b.Value) + b.Id switch
+            {
+                "coopDps" => ": guild mates fighting the same enemy as you add more damage to your fight.",
+                "coopXp" => ": more XP while a guild mate does the same action as you.",
+                "coopInterval" => ": shorter actions while a guild mate does the same action as you, in the skills whose speed the mod can change.",
+                "groundsNeed" => ": every Guild Grounds task needs less.",
+                "raidDamage" => ": everyone's damage in the guild's raids counts for more.",
+                "raidReward" => ": more gold from raids.",
+                _ => ".",
+            }).ToArray());
+
+        InfoSection("Guild raid level",
+            "Every rewarded player earns the guild raid XP: more on higher levels (" + string.Join(", ", view.Levels.Select(l => l.Xp)) + " for levels "
+                + string.Join(", ", view.Levels.Select(l => l.Level)) + ").",
+            "The guild has raid levels 1 to 99. Every 5 levels raise the gold of every raid by 1%. This guild is level " + view.Level + ": +" + view.GoldBonus + "%.",
+            "Helpers, and players who left, earn the guild nothing.");
+
+        InfoSection("Gold earned",
+            "The mod keeps its own count of the gold your character has earned: gold from combat, Firemaking and Slayer, from selling and burying items, and from quests.",
+            "It starts from what the game has already counted for your character and grows as you play, also for what you earned while the game was closed.",
+            "Gold the mod itself gives you does not count: marketplace sales, returned items and raid rewards.");
+
+        InfoSection("Fair play",
+            "The guild server cannot see anyone's game, so it limits what it accepts instead.",
+            "Your damage is capped by the damage per second you came into the raid with. Before raiding, fight something for a moment so the mod knows your real damage.",
+            "A boss that falls faster than the party possibly could is not counted: nobody is rewarded and the level stays open for you.",
+            "Gold earned can never go down and may only grow so fast from one raid to the next.",
+            "Numbers that are turned down are recorded for the person who runs the server. Nobody is banned automatically.");
+
+        InfoSection("Switching raids off",
+            "A guild's owner can switch Guild Raids off for the whole guild (Owner tab, Features). You can switch them off for yourself under My features.",
+            "Off means no raiding, no Raid Requests and no stone or tablet bonuses. Stones, guild raid XP and rewards already earned are kept.",
+            "Raid Requests and the fallen and left messages follow the Guild notifications switch under My features.");
+
+        _page.AddChild(new HSeparator());
+        Label stones = Short("All Raid Stones");
+        stones.AddThemeFontSizeOverride("font_size", 18);
+        stones.Modulate = new Color(0.95f, 0.8f, 0.4f);
+        _page.AddChild(stones);
+        var table = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        table.AddThemeConstantOverride("h_separation", 16);
+        table.AddThemeConstantOverride("v_separation", 3);
+        foreach (string head in new[] { "Stone", "Gem", "Ore", "Of each" }) table.AddChild(InfoCell(head, true));
+        foreach (RaidRecipe recipe in view.Recipes)
+        {
+            Item? gem = BankAccess.FindItem(game, recipe.Gem);
+            Item? ore = BankAccess.FindItem(game, recipe.Ore);
+            table.AddChild(Row(IconRect(Icons.Skill(recipe.Skill), 20), InfoCell(recipe.Name, false)));
+            table.AddChild(Row(IconRect(gem?.Icon, 20), InfoCell(gem == null ? LocalId(recipe.Gem) : BankAccess.Name(gem), false)));
+            table.AddChild(Row(IconRect(ore?.Icon, 20), InfoCell(ore == null ? LocalId(recipe.Ore) : BankAccess.Name(ore), false)));
+            table.AddChild(InfoCell(recipe.Qty.ToString("N0"), false));
+        }
+        _page.AddChild(table);
+    }
+
+    private static Label InfoCell(string text, bool head)
+    {
+        Label cell = Short(text);
+        cell.AddThemeFontSizeOverride("font_size", 14);
+        if (head) cell.Modulate = s_dim;
+        return cell;
     }
 
     // ---- the list of raids ----
@@ -536,7 +714,9 @@ internal sealed partial class GuildWindow
         tablet.AddThemeStyleboxOverride("panel", stoneLook);
         tablet.AddChild(rows);
         _page.AddChild(tablet);
-        _page.AddChild(Hint(view.Tablet.Count + " of " + view.TabletSlots + " slots filled. Click a stone to see it. Put one of yours in from the Raid Stones page."));
+        _page.AddChild(Hint(view.Tablet.Count + " of " + view.TabletSlots + " slots filled. Click a stone to see it. Put one of yours in from the Raid Stones page. "
+            + (guild.Rank == "member" ? "You can take out the stones you placed; the owner and officers manage the rest."
+                : "As " + (guild.Rank == "owner" ? "owner" : "an officer") + " you can take out anyone's stone; it goes back to its owner.")));
 
         RaidStone? shown = view.Tablet.FirstOrDefault(s => s.Id == _tabletStone);
         if (shown == null) return;

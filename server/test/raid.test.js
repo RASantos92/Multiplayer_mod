@@ -367,6 +367,14 @@ test('levels 3, 4 and 5: resources in the guild chest, a player bonus and a guil
   await fails(409, 'stone_in_tablet', a, 'POST', `${p.r}/fights`, { level: 1, boss: BOSS, ...entry(a) });
   await fails(404, 'stone_not_found', a, 'DELETE', `/raid/stones/${a.stone}`);
   await fails(404, 'stone_not_found', b, 'POST', `${p.r}/tablet`, { stone: a.stone, on: false }); // a member cannot take someone else's out
+  // An officer manages the tablet: they can take anyone's stone out, and it stays its owner's.
+  await ok(a, 'POST', `${p.g}/members/${b.id}/rank`, { rank: 'officer' });
+  await ok(b, 'POST', `${p.r}/tablet`, { stone: a.stone, on: false });
+  assert.deepEqual((await viewOf(a, p.r)).tablet, []);
+  assert.deepEqual((await viewOf(a, p.r)).stones.map((s) => [s.id, s.tablet]), [[a.stone, null]]);
+  await fails(404, 'stone_not_found', b, 'POST', `${p.r}/tablet`, { stone: a.stone, on: true }); // but not put someone else's in
+  await ok(a, 'POST', `${p.r}/tablet`, { stone: a.stone, on: true });
+  await ok(a, 'POST', `${p.g}/members/${b.id}/rank`, { rank: 'member' });
 
   // Leaving the guild takes the stone out again.
   await ok(b, 'POST', `${p.r}/tablet`, { stone: b.stone, on: true });
