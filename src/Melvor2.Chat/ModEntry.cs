@@ -11,7 +11,7 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.10.0";
+    public const string Version = "0.11.0";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
@@ -164,17 +164,22 @@ public static class ModEntry
                 : mates.Count == 2 ? mates[0].Name + " and " + mates[1].Name
                 : mates[0].Name + " and " + (mates.Count - 1) + " others";
             bool fight = activity.EntityId == CombatAccess.EntityId;
-            notifier.Announce(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+            // One mate: their portrait and name colour, if they picked any (see Looks).
+            Godot.Texture2D? face = mates.Count == 1 ? Looks.PortraitOf(guilds, mates[0]) : null;
+            string shown = mates.Count == 1 && Looks.ColorOf(Looks.ColorOf(guilds, mates[0])) != null
+                ? Looks.Bbcode(Notifier.Plain(who), mates[0].Color)
+                : "[color=green]" + Notifier.Plain(who) + "[/color]";
+            notifier.Announce(face ?? Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
                 mates.Count == 1 ? "A guild mate joined you!" : "Guild mates joined you!",
-                "[b][color=green]" + Notifier.Plain(who) + "[/color][/b] " + (mates.Count == 1 ? "is" : "are") + " now "
+                "[b]" + shown + "[/b] " + (mates.Count == 1 ? "is" : "are") + " now "
                 + (fight ? "fighting" : "training") + " with you\n" + Notifier.Plain(activity.Name));
         };
 
         // Leaving is quieter than joining, and every one is shown.
-        s_joins.Left += (name, activity) =>
+        s_joins.Left += (id, name, activity) =>
         {
             if (guilds.Mine.IsOff(Features.Notices)) return;
-            notifier.Toast(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+            notifier.Toast(Looks.PortraitOf(guilds, guilds.MemberById(id)) ?? Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
                 name + " left", "No longer with you on " + activity.Name);
         };
 
@@ -212,9 +217,12 @@ public static class ModEntry
             };
         }
 
-        panel.Incoming += (channel, name, text) =>
+        panel.Incoming += (channel, playerId, name, text) =>
         {
-            if (!guilds.Mine.IsOff(Features.ChatNotices)) notifier.Toast(Icons.Chat, name + " (" + channel + ")", text);
+            if (guilds.Mine.IsOff(Features.ChatNotices)) return;
+            // The writer's portrait, if they picked one; friends-lobby messages have no guild member behind them.
+            Godot.Texture2D? face = playerId.Length > 0 ? Looks.PortraitOf(guilds, guilds.MemberById(playerId)) : null;
+            notifier.Toast(face ?? Icons.Chat, name + " (" + channel + ")", text);
         };
     }
 

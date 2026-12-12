@@ -10,7 +10,8 @@ internal sealed record GuildInfo(string Id, string Name, string Description, str
 /// <summary>ActionEntity / ActionTarget are game ids; empty when the member is idle or on an older mod.</summary>
 internal sealed record MemberInfo(string Id, string Name, string Rank, long LastSeen, string Skill, long Level,
     string ActionEntity, string ActionTarget, string ActionName,
-    string ActionArea = "", long Hp = 0, long MaxHp = 0, long Dps = 0, long CombatLevel = 0, long IntervalMs = 0, long HitPercent = 0, long MinHit = 0, long MaxHit = 0)
+    string ActionArea = "", long Hp = 0, long MaxHp = 0, long Dps = 0, long CombatLevel = 0, long IntervalMs = 0, long HitPercent = 0, long MinHit = 0, long MaxHit = 0,
+    string Portrait = "", long Color = 0)
 {
     public bool HasAction => ActionEntity.Length > 0 && ActionTarget.Length > 0;
 
@@ -522,6 +523,55 @@ internal sealed class GuildService
     public void Transfer(string guildId, string playerId) =>
         Run("POST", $"/guilds/{guildId}/transfer", Json.Obj(w => w.WriteString("playerId", playerId)), "Ownership transferred.");
 
+    /// <summary>The portrait (a game id, or empty) and name colour (a number in Looks.Palette) my guild mates see.</summary>
+    public string MyPortrait { get; private set; } = "";
+    public long MyColor { get; private set; }
+
+    /// <summary>The freshest copy of a member from any of my guilds, or null.</summary>
+    public MemberInfo? MemberById(string playerId)
+    {
+        foreach (List<MemberInfo> members in Members.Values)
+        {
+            foreach (MemberInfo m in members) if (m.Id == playerId) return m;
+        }
+        return null;
+    }
+
+    /// <summary>Saves my portrait and name colour on the server, where my guild mates' games pick them up.</summary>
+    public void SetLook(string portrait, long color)
+    {
+        if (!Enabled) return;
+        string wasPortrait = MyPortrait;
+        long wasColor = MyColor;
+        ApplyLook(portrait, color);
+        GuildApi.Send("PUT", "/me/look", Json.Obj(w =>
+        {
+            w.WriteString("portrait", portrait);
+            w.WriteNumber("color", color);
+        }), result =>
+        {
+            if (result.Ok) return;
+            ApplyLook(wasPortrait, wasColor);
+            Notice?.Invoke(result.Status == 404 ? "The guild server does not have portraits and name colours yet." : result.ErrorMessage);
+        });
+    }
+
+    /// <summary>Shows a look at once, without waiting for the next sync to bring it back.</summary>
+    private void ApplyLook(string portrait, long color)
+    {
+        MyPortrait = portrait;
+        MyColor = color;
+        foreach (List<MemberInfo> members in Members.Values)
+        {
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (members[i].Id == _steamId) members[i] = members[i] with { Portrait = portrait, Color = color };
+            }
+        }
+        _signature = "";
+        RaiseIfChanged();
+    }
+
     /// <summary>
     /// Joins or leaves the tester chat: one channel shared by everyone who opted in, for talking about the mod
     /// and reporting bugs. Nothing is sent to or read from it until the player joins.
@@ -605,6 +655,11 @@ internal sealed class GuildService
                 return;
             }
             Testers = IsTrue(result.Body, "testers");
+            if (result.Body.Child("look") is JsonElement look)
+            {
+                MyPortrait = look.Str("portrait");
+                MyColor = look.Long("color");
+            }
             Guilds.Clear();
             foreach (JsonElement g in result.Body.Items("guilds"))
             {
@@ -719,7 +774,8 @@ internal sealed class GuildService
                         action?.Str("entity") ?? "", action?.Str("target") ?? "", action?.Str("name") ?? "",
                         action?.Str("area") ?? "", fight?.Long("hp") ?? 0, fight?.Long("maxHp") ?? 0,
                         fight?.Long("dps") ?? 0, fight?.Long("level") ?? 0, fight?.Long("interval") ?? 0, fight?.Long("hit") ?? 0,
-                        fight?.Long("min") ?? 0, fight?.Long("max") ?? 0);
+                        fight?.Long("min") ?? 0, fight?.Long("max") ?? 0,
+                        m.Str("portrait"), m.Long("color"));
                 }).ToList();
             }
             if (seen.Count != Guilds.Count) membershipChanged = true;
@@ -775,7 +831,7 @@ internal sealed class GuildService
                 foreach (MemberInfo m in members)
                 {
                     bool online = ServerNow - m.LastSeen < OnlineWindowMs;
-                    sb.Append(m.Id).Append(m.Name).Append(m.Rank).Append(online).Append(m.Skill).Append(m.Level).Append(m.ActionTarget).Append(',');
+                    sb.Append(m.Id).Append(m.Name).Append(m.Rank).Append(online).Append(m.Skill).Append(m.Level).Append(m.ActionTarget).Append(m.Portrait).Append(m.Color).Append(',');
                 }
             }
             if (JoinRequests.TryGetValue(g.Id, out List<PendingInfo>? requests)) sb.Append('R').AppendJoin(',', requests.Select(r => r.PlayerId + r.Name));

@@ -21,7 +21,7 @@ namespace Melvor2.Chat;
 /// </summary>
 internal sealed partial class GuildWindow
 {
-    private enum Mode { Empty, Guild, Create, Find, Profile, Options }
+    private enum Mode { Empty, Guild, Create, Find, Profile, Options, Look }
 
     private readonly GameView _gameView;
     private readonly GuildService _service;
@@ -306,7 +306,8 @@ internal sealed partial class GuildWindow
                 "Guilds use a small online server run by the person who shared this mod.\n\n" +
                 "Enabling guilds sends your Steam ID and Steam name, the guilds you create or join, your guild " +
                 "chat messages, what you are training or fighting right now, all your skill levels, your equipped " +
-                "gear and, while you fight, your health, damage per second and combat level. Guild mates can see these.\n\n" +
+                "gear and, while you fight, your health, damage per second and combat level. Guild mates can see these, " +
+                "and the portrait and name colour you pick under \"My look\", if you pick any.\n\n" +
                 "It also turns on the party bonus: +5% XP for each guild mate who is online doing the exact same " +
                 "action as you. In combat, guild mates fighting the same enemy also add part of their damage to " +
                 "your fight: 15% of it, or 8% if they are more than 10 combat levels above you. The XP and loot " +
@@ -390,6 +391,11 @@ internal sealed partial class GuildWindow
         mine.TooltipText = "Switch off the parts of the mod you do not want, such as Guild Grounds or the Marketplace. Only for you.";
         mine.ToggleMode = true;
         mine.ButtonPressed = _mode == Mode.Options;
+        Button look = Action("My look", "TexturedButton8x", () => { _mode = Mode.Look; Rebuild(); });
+        look.TooltipText = "Pick a portrait and a name colour for your guild mates to see.";
+        look.ToggleMode = true;
+        look.ButtonPressed = _mode == Mode.Look;
+        _leftFooter.AddChild(look);
         _leftFooter.AddChild(mine);
         _leftFooter.AddChild(testers);
         _leftFooter.AddChild(Confirm("Delete my guild data", "TexturedButtonCancel8x", _service.DeleteMyData));
@@ -420,6 +426,9 @@ internal sealed partial class GuildWindow
                 break;
             case Mode.Options:
                 BuildOptions();
+                break;
+            case Mode.Look:
+                BuildLook();
                 break;
             case Mode.Guild when guild != null:
                 _manageButton.Text = guild.Rank == "owner" ? "Owner" : "Manage";
@@ -468,9 +477,10 @@ internal sealed partial class GuildWindow
             name.CustomMinimumSize = new Vector2(220, 32);
             name.ClipText = true;
             name.TooltipText = "View profile";
+            Looks.Tint(name, Looks.ColorOf(_service, member));
             Label rank = Text(RankName(member.Rank));
             rank.CustomMinimumSize = new Vector2(80, 0);
-            _page.AddChild(Row(dot, name, rank, Grow(ActivityControl(member, isOnline))));
+            _page.AddChild(Row(dot, PortraitOf(member, 32), name, rank, Grow(ActivityControl(member, isOnline))));
         }
 
         _page.AddChild(new Control { CustomMinimumSize = new Vector2(0, 8) });
@@ -533,7 +543,9 @@ internal sealed partial class GuildWindow
         foreach (MemberInfo member in MembersOf(guild))
         {
             string player = member.Id;
-            var row = new List<Control> { Grow(Text(member.Name + "  -  " + RankName(member.Rank))) };
+            Label who = Text(member.Name + "  -  " + RankName(member.Rank));
+            Looks.Tint(who, Looks.ColorOf(_service, member));
+            var row = new List<Control> { Grow(who) };
             bool self = player == _service.SteamId;
             if (!self && owner)
             {
@@ -798,6 +810,13 @@ internal sealed partial class GuildWindow
 
         _page.AddChild(Row(Action("< Back", "TexturedButton8x", () => { _mode = Mode.Guild; RebuildPage(); }),
             Grow(Heading(member.Name + "  -  " + RankName(member.Rank) + " of " + guild.Name))));
+        if (Looks.PortraitOf(_service, member) is Texture2D portrait)
+        {
+            Label who = Text(member.Name);
+            who.AddThemeFontSizeOverride("font_size", 20);
+            Looks.Tint(who, Looks.ColorOf(_service, member));
+            _page.AddChild(Row(Looks.Picture(portrait, 96), who));
+        }
 
         _page.AddChild(Heading("Right now"));
         _page.AddChild(ActivityControl(member, online));

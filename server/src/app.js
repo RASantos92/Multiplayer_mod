@@ -81,6 +81,21 @@ function vPlayerName(v) {
   return s;
 }
 
+// A player's look: the game id of the NPC portrait they picked, and an index into the mod's palette.
+// The server only stores the two values; the pictures and colors live in the game and the mod.
+const LOOK_COLORS = 16;
+function vLook(body) {
+  const fail = (m) => bad('invalid_look', m);
+  const portrait = body.portrait ?? '';
+  if (typeof portrait !== 'string' || portrait.length > 80 || (portrait !== '' && !/^[A-Za-z0-9_]+:[A-Za-z0-9_]+$/.test(portrait))) {
+    throw fail('portrait must be a game id such as Namespace:Name, or empty');
+  }
+  const color = body.color ?? 0;
+  if (!Number.isInteger(color) || color < 0 || color >= LOOK_COLORS) throw fail(`color must be a whole number from 0 to ${LOOK_COLORS - 1}`);
+  return { portrait, color };
+}
+const lookOut = (look) => ({ portrait: look?.portrait ?? '', color: look?.color ?? 0 });
+
 function vGuildName(v) {
   if (typeof v !== 'string') throw bad('invalid_guild_name', 'name must be a string');
   const s = v.trim().replace(/ {2,}/g, ' ');
@@ -260,6 +275,9 @@ const memberOut = (guild, m, withPresence) => ({
   name: m.name,
   rank: rankOf(guild, m),
   joinedAt: ms(m.joinedAt),
+  // Only sent when set, so the roster does not grow for players who never picked one.
+  ...(m.look?.portrait ? { portrait: m.look.portrait } : {}),
+  ...(m.look?.color ? { color: m.look.color } : {}),
   ...(withPresence ? { lastSeen: ms(m.lastSeen), status: statusOut(m.status) } : {}),
 });
 const inviteOut = (r) => ({ guildId: String(r.guildId), guildName: r.guildName, by: r.by, byName: r.byName, at: ms(r.at) });
@@ -420,6 +438,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       return {
         player: { id: me, name: player.name },
         testers: player.testers === true,
+        look: lookOut(player.look),
         guilds: memberships.map(({ member, guild }) => guildOut(guild, { rank: rankOf(guild, member) })),
         invites: reqs.filter((r) => r.kind === 'invite').map(inviteOut),
         requests: reqs.filter((r) => r.kind === 'request').map((r) => ({ guildId: String(r.guildId), guildName: r.guildName, at: ms(r.at) })),
@@ -449,6 +468,13 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     },
 
     // Visible to the player themself and to anyone who shares a guild with them.
+    // The portrait and name color my guild mates see for me.
+    async putLook({ me, body }) {
+      const look = vLook(body);
+      await store.setLook(me, look);
+      return { ok: true, look };
+    },
+
     async getProfile({ me, player, params }) {
       const id = vSteamId(params.id, 'player id');
       let target = player;
@@ -937,6 +963,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['POST', 'testers/messages', h.postTesterMessage],
     ['DELETE', 'me', h.deleteMe],
     ['PUT', 'me/profile', h.putProfile],
+    ['PUT', 'me/look', h.putLook],
     ['GET', 'players/:id/profile', h.getProfile],
     ['POST', 'guilds', h.createGuild],
     ['GET', 'guilds/search', h.searchGuilds],

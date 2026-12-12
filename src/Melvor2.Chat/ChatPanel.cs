@@ -43,10 +43,10 @@ internal sealed class ChatPanel
     public event Action? UnreadChanged;
 
     /// <summary>
-    /// A message from someone else that the player is not looking at: the channel's name, who wrote it, and
-    /// what they wrote.
+    /// A message from someone else that the player is not looking at: the channel's name, the writer's player
+    /// id (empty for the friends lobby), their name, and what they wrote.
     /// </summary>
-    public event Action<string, string, string>? Incoming;
+    public event Action<string, string, string, string>? Incoming;
 
     /// <summary>The player typed /testnotify: show a sample of each kind of notification.</summary>
     public event Action? TestNotify;
@@ -140,7 +140,7 @@ internal sealed class ChatPanel
         {
             bool unseen = !(_panel.Visible && _channel == null);
             AddFriendLine(name + ": " + text, countUnread: true);
-            if (unseen) Incoming?.Invoke("Friends", name, text);
+            if (unseen) Incoming?.Invoke("Friends", "", name, text);
         };
         lobby.StateChanged += Refresh;
 
@@ -224,28 +224,34 @@ internal sealed class ChatPanel
         }
         else if (_guilds != null && _guilds.Lines.TryGetValue(channel, out List<ChatLine>? lines))
         {
-            foreach (ChatLine line in lines) _log.AddText(Format(line) + "\n");
+            foreach (ChatLine line in lines) AddGuildLine(line);
         }
         Refresh();
     }
 
     private void OnGuildMessage(ChatLine line)
     {
-        if (_channel == line.GuildId) _log.AddText(Format(line) + "\n");
+        if (_channel == line.GuildId) AddGuildLine(line);
 
         // History loaded on login and my own messages are not "new".
         bool recent = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - line.At < 30_000;
         bool mine = _guilds != null && line.PlayerId == _guilds.SteamId;
         if (!recent || mine || (_panel.Visible && _channel == line.GuildId)) return;
         SetUnread(Unread + 1);
-        Incoming?.Invoke(line.GuildId == GuildService.TestersChannel ? "Testers" : _guilds?.Find(line.GuildId)?.Name ?? "Guild", line.Name, line.Body);
+        Incoming?.Invoke(line.GuildId == GuildService.TestersChannel ? "Testers" : _guilds?.Find(line.GuildId)?.Name ?? "Guild", line.PlayerId, line.Name, line.Body);
     }
 
-    private static string Format(ChatLine line)
+    /// <summary>One guild chat line, with the writer's name in the colour they picked (see Looks).</summary>
+    private void AddGuildLine(ChatLine line)
     {
         DateTime local = DateTimeOffset.FromUnixTimeMilliseconds(line.At).LocalDateTime;
         string stamp = local.Date == DateTime.Today ? local.ToString("HH:mm") : local.ToString("MMM d HH:mm");
-        return "[" + stamp + "] " + line.Name + ": " + line.Body;
+        _log.AddText("[" + stamp + "] ");
+        Color? colour = _guilds == null ? null : Looks.ColorOf(Looks.ColorOf(_guilds, _guilds.MemberById(line.PlayerId)));
+        if (colour is Color c) _log.PushColor(c);
+        _log.AddText(line.Name);
+        if (colour != null) _log.Pop();
+        _log.AddText(": " + line.Body + "\n");
     }
 
     private void AddFriendLine(string line, bool countUnread)

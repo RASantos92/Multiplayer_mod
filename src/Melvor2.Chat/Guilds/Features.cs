@@ -32,6 +32,7 @@ internal static class Features
     /// <summary>Only on "My features": notifications are each player's own business, not the guild's.</summary>
     public const string Notices = "notices";
     public const string ChatNotices = "chatNotices";
+    public const string Looks = "looks";
 
     public static readonly IReadOnlyList<Feature> All = new[]
     {
@@ -57,6 +58,8 @@ internal static class Features
         new Feature(ChatNotices, "Chat message notifications",
             "Off: a new chat message no longer shows as a small notification in the corner. The chat button still "
             + "counts unread messages."),
+        new Feature(Looks, "Member portraits and name colours",
+            "Off: guild mates are shown without the portrait and name colour they picked. They still see yours."),
     };
 
     /// <summary>The switch for one piece of a feature, for example one Guild Grounds location.</summary>

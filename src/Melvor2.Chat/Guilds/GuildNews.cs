@@ -312,7 +312,7 @@ internal sealed class JoinWatch
     public event Action<IReadOnlyList<MemberInfo>, ActivityInfo>? Joined;
 
     /// <summary>The name of a mate who is no longer doing what I am doing, and what that is.</summary>
-    public event Action<string, ActivityInfo>? Left;
+    public event Action<string, string, ActivityInfo>? Left;
 
     public void Clear()
     {
@@ -348,7 +348,7 @@ internal sealed class JoinWatch
         foreach ((string id, string name) in _known.Where(k => mates.All(m => m.Id != k.Key)).ToList())
         {
             _known.Remove(id);
-            Left?.Invoke(name, activity);
+            Left?.Invoke(id, name, activity);
         }
         if (fresh.Count == 0) return;
         foreach (MemberInfo mate in fresh) _known[mate.Id] = mate.Name;

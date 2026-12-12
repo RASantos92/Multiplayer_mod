@@ -197,6 +197,13 @@ The mod tells you what happens in your guilds, using the game's own notification
 - "New" means new to this PC: the mod remembers the members and locations it last saw in a small file next to your guild key. The first time it sees a guild it shows nothing.
 - Needs version 0.9.0 or newer. Nothing extra is sent to the server for this.
 
+**Portraits and name colours**
+
+- In the Guild window, click **My look** (bottom left). Pick one of the game's characters as your portrait and a colour for your name. It changes as soon as you pick, and applies in all your guilds.
+- Guild mates see your portrait in the member list, in your profile, on your box when you fight together, and on notifications about you. Your name gets its colour in the member list and in guild chat.
+- The list shows every character portrait in the game, including characters you may not have met in the story yet.
+- If you would rather not see other people's portraits and colours, untick **Member portraits and name colours** under **My features**. Others still see yours.
+
 **Tester chat (optional)**
 
 If you want to talk about the mod with other players or report a bug, click **Join tester chat** at the bottom left of the Guild window. A **Testers and bug reports** channel then appears in the chat window (F8), next to your guild channels.
@@ -335,12 +342,13 @@ Once you click **Enable Guilds**, the mod sends:
 - your guild chat messages (deleted after 14 days), and, only if you join the tester chat, the messages you write there, which every player in that chat can read
 - what you are doing right now (the skill and the exact action), and when you were last online
 - all your skill levels and the gear you have equipped
+- the portrait and name colour you pick under **My look**, if you pick any: which of the game's portraits and which colour, not a picture
 - while you are fighting: your health, damage per second, combat level, attack speed and chance to hit
 - your marketplace listings and offers: the item, quantity and price
 - for Guild Grounds: for the things its tasks ask for, how many you did since the last report (monsters defeated, animals trapped, Agility courses, Thieving targets, and items made, gathered, burned or buried), and the items you donate; guild mates can see how much you contributed to each task
 - for Guild Raids: the Raid Stones you create and where they are; when you enter a raid, your combat level, damage per second, health, the level of your stone's skill and how much gold your character has earned in its lifetime; when you open a raid, the monster your game picked as boss; and during the fight, every couple of seconds, the damage you dealt and your health. The others in the raid see your name, combat level, health and damage, and your guild sees your stones in the Guild Tablet. When the server turns a number down as impossible (too much damage, gold growing too fast), it keeps a record of it for the person running the server. Nobody is banned automatically.
 
-It never sends your save, your bank, or anything about your Steam or game account. Other members of your guilds can see your name, rank, online status, current action, skill levels, equipped gear and, while you fight, your health and damage.
+It never sends your save, your bank, or anything about your Steam or game account. Other members of your guilds can see your name, portrait and name colour, rank, online status, current action, skill levels, equipped gear and, while you fight, your health and damage.
 
 If you enabled guilds on an earlier version, the Guild window shows the updated notice once and waits for you to accept it before sending the new information.
 
