@@ -28,6 +28,83 @@ internal sealed class GameUiHook
 
     public bool GuildWindowOpen => _guild is { IsOpen: true };
 
+    private Control? _raidAsk;
+    private double _raidAskLeft;
+
+    /// <summary>
+    /// A guild mate asks me to join their raid: a small window at the top of the screen with a button that
+    /// goes to the waiting area (or to the Raid Stone screen when I have no stone equipped). It goes away by
+    /// itself after a minute and a half. Returns false when there is no game screen to show it on.
+    /// </summary>
+    public bool ShowRaidRequest(RaidCall call)
+    {
+        GameView? view = GameUi.FindGameView(_tree);
+        if (view == null || _guild == null) return false;
+        CloseRaidRequest();
+
+        var panel = new PanelContainer { Name = "Melvor2RaidRequest", ZIndex = 4, MouseFilter = Control.MouseFilterEnum.Stop };
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.1f, 0.09f, 0.07f, 0.96f),
+            BorderColor = new Color(0.95f, 0.8f, 0.4f),
+            BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
+            CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
+            ContentMarginLeft = 16, ContentMarginRight = 16, ContentMarginTop = 12, ContentMarginBottom = 12,
+        });
+        var rows = new VBoxContainer();
+        rows.AddThemeConstantOverride("separation", 8);
+        var title = new Label { Text = "Raid Request", HorizontalAlignment = HorizontalAlignment.Center, AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled };
+        title.AddThemeFontSizeOverride("font_size", 20);
+        title.Modulate = new Color(0.95f, 0.8f, 0.4f);
+        rows.AddChild(title);
+        string guild = _guilds.Find(call.GuildId)?.Name ?? "your guild";
+        rows.AddChild(new Label
+        {
+            Text = (call.Leader.Length > 0 ? call.Leader : "A guild mate") + " asks you to join a level " + call.Level + " raid in " + guild
+                + (call.Boss.Length > 0 ? "\nBoss: " + call.Boss : ""),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+        });
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 8);
+        Button go = RequestButton("Go to the waiting area", "TexturedActionButtonGreen8x");
+        go.Pressed += () =>
+        {
+            CloseRaidRequest();
+            _guild?.OpenRaid(call.GuildId, call.FightId);
+        };
+        Button later = RequestButton("Not now", "TexturedButton8x");
+        later.Pressed += CloseRaidRequest;
+        buttons.AddChild(go);
+        buttons.AddChild(later);
+        rows.AddChild(buttons);
+        panel.AddChild(rows);
+
+        view.AddChild(panel);
+        panel.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
+        panel.GrowHorizontal = Control.GrowDirection.Both;
+        panel.OffsetTop = 96;
+        _raidAsk = panel;
+        _raidAskLeft = 90;
+        return true;
+    }
+
+    private static Button RequestButton(string text, string variation) => new()
+    {
+        Text = text,
+        ThemeTypeVariation = variation,
+        CustomMinimumSize = new Vector2(190, 36),
+        MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        FocusMode = Control.FocusModeEnum.None,
+        AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+    };
+
+    private void CloseRaidRequest()
+    {
+        if (_raidAsk != null && GodotObject.IsInstanceValid(_raidAsk)) _raidAsk.QueueFree();
+        _raidAsk = null;
+    }
+
     public GameUiHook(SceneTree tree, ChatPanel chat, GuildService guilds)
     {
         _tree = tree;
@@ -40,6 +117,7 @@ internal sealed class GameUiHook
     {
         _guild?.Tick(delta);
         _combatTab?.Frame();
+        if (_raidAsk != null && (_raidAskLeft -= delta) <= 0) CloseRaidRequest();
 
         // Close the guild window on Esc, like the game's own popups.
         bool esc = Input.IsKeyPressed(Key.Escape);

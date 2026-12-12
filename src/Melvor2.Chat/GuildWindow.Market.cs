@@ -158,6 +158,7 @@ internal sealed partial class GuildWindow
     {
         _manage = false;
         _grounds = false;
+        _raids = false;
         _market = true;
         _sinceMarket = 0;
         if (_guildId != null) ModEntry.Market?.Load(_guildId, force: true);
@@ -193,6 +194,8 @@ internal sealed partial class GuildWindow
         market.Load(guild.Id);
         _numbers.Clear();
         Texture2D? coin = BankAccess.Gold(game)?.Icon;
+        // Raid rewards waiting to be collected sit at the top of the Marketplace.
+        if (!_selling && _buyListingId == null) AddChest(game);
 
         Label purse = Text("Your gold: " + BankAccess.GoldBalance(game).ToString("N0"));
         Button sell = Action(_selling ? "Back to the market" : "Sell an item", _selling ? "TexturedButton8x" : "TexturedActionButtonGreen8x", () =>

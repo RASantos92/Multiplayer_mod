@@ -42,6 +42,7 @@ internal sealed partial class GuildWindow
     {
         _manage = false;
         _market = false;
+        _raids = false;
         _grounds = true;
         _sinceGrounds = 0;
         _donateTask = null;

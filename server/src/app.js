@@ -6,6 +6,7 @@ import { ObjectId } from 'mongodb';
 import { catalogue, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
+import { createRaid } from './raid.js';
 
 export const PROTOCOL = 1;
 
@@ -29,6 +30,7 @@ export const DEFAULT_LIMITS = {
     message: [10, 10_000], // per player, on top of `write`
     sync: [60, 60_000], // per player
     read: [120, 60_000], // per player
+    raid: [90, 60_000], // per player: a fighter's reports during a raid, instead of `write`
   },
 };
 
@@ -78,6 +80,21 @@ function vPlayerName(v) {
   if (len(s) < 1 || len(s) > 32) throw bad('invalid_name', 'name must be 1 to 32 characters');
   return s;
 }
+
+// A player's look: the game id of the NPC portrait they picked, and an index into the mod's palette.
+// The server only stores the two values; the pictures and colors live in the game and the mod.
+const LOOK_COLORS = 16;
+function vLook(body) {
+  const fail = (m) => bad('invalid_look', m);
+  const portrait = body.portrait ?? '';
+  if (typeof portrait !== 'string' || portrait.length > 80 || (portrait !== '' && !/^[A-Za-z0-9_]+:[A-Za-z0-9_]+$/.test(portrait))) {
+    throw fail('portrait must be a game id such as Namespace:Name, or empty');
+  }
+  const color = body.color ?? 0;
+  if (!Number.isInteger(color) || color < 0 || color >= LOOK_COLORS) throw fail(`color must be a whole number from 0 to ${LOOK_COLORS - 1}`);
+  return { portrait, color };
+}
+const lookOut = (look) => ({ portrait: look?.portrait ?? '', color: look?.color ?? 0 });
 
 function vGuildName(v) {
   if (typeof v !== 'string') throw bad('invalid_guild_name', 'name must be a string');
@@ -258,6 +275,9 @@ const memberOut = (guild, m, withPresence) => ({
   name: m.name,
   rank: rankOf(guild, m),
   joinedAt: ms(m.joinedAt),
+  // Only sent when set, so the roster does not grow for players who never picked one.
+  ...(m.look?.portrait ? { portrait: m.look.portrait } : {}),
+  ...(m.look?.color ? { color: m.look.color } : {}),
   ...(withPresence ? { lastSeen: ms(m.lastSeen), status: statusOut(m.status) } : {}),
 });
 const inviteOut = (r) => ({ guildId: String(r.guildId), guildName: r.guildName, by: r.by, byName: r.byName, at: ms(r.at) });
@@ -278,8 +298,9 @@ const parseCodes = (v) => String(v ?? '').split(',').map((c) => c.trim().toLower
  *   maxPlayers: when set to a whole number above 0, no new player can register once that many
  *     (not counting banned ones) have.
  *   adminKey: when set, turns on the admin endpoints, which need it in the X-Admin-Key header.
+ * @param {() => number} [o.random] for tests: what raids roll their random rewards with.
  */
-export function createApp({ store, limits = {}, now = () => Date.now(), config = {} }) {
+export function createApp({ store, limits = {}, now = () => Date.now(), config = {}, random = Math.random }) {
   const L = { ...DEFAULT_LIMITS, ...limits, rate: { ...DEFAULT_LIMITS.rate, ...limits.rate } };
   const registerCodes = parseCodes(config.registerCode);
   const adminKeyHash = config.adminKey ? sha256(String(config.adminKey)) : null;
@@ -379,6 +400,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
 
   const market = createMarket({ store, now, guildCtx, requireRank, limits: limits.market });
   const grounds = createGrounds({ store, now, guildCtx, requireRank, limits: limits.grounds });
+  const raid = createRaid({ store, now, guildCtx, requireRank, limits: limits.raid, random });
 
   // ----- handlers: (ctx) => body | reply(status, body) -----
   // ctx = { me, player, params, query, body, headers, ip }
@@ -416,6 +438,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       return {
         player: { id: me, name: player.name },
         testers: player.testers === true,
+        look: lookOut(player.look),
         guilds: memberships.map(({ member, guild }) => guildOut(guild, { rank: rankOf(guild, member) })),
         invites: reqs.filter((r) => r.kind === 'invite').map(inviteOut),
         requests: reqs.filter((r) => r.kind === 'request').map((r) => ({ guildId: String(r.guildId), guildName: r.guildName, at: ms(r.at) })),
@@ -431,6 +454,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       if (await market.hasUnfinished(me)) {
         throw conflict('market_pending', 'Cancel your marketplace listings and let the game collect what is waiting for you first');
       }
+      await raid.playerGone(me, { deleteStones: true });
       await store.purgePlayerChildren(me);
       await store.deletePlayer(me);
       return { ok: true };
@@ -444,6 +468,13 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     },
 
     // Visible to the player themself and to anyone who shares a guild with them.
+    // The portrait and name color my guild mates see for me.
+    async putLook({ me, body }) {
+      const look = vLook(body);
+      await store.setLook(me, look);
+      return { ok: true, look };
+    },
+
     async getProfile({ me, player, params }) {
       const id = vSteamId(params.id, 'player id');
       let target = player;
@@ -488,7 +519,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         store.requestsOf(me),
       ]);
       await market.sweep();
-      const claims = await market.pendingClaims(me);
+      const [claims, raids] = await Promise.all([market.pendingClaims(me), raid.summaries(memberships.map((m) => m.guild), me, t)]);
 
       // Guild Grounds belong to the guild. Counts (kills, laps, thieving) ride along and go to every
       // guild I am in; each numbered batch is applied once.
@@ -537,6 +568,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           // The game takes the largest of each bonus over my guilds, so nothing counts twice.
           groundsRev: grounds.revOf(groundsOf[i], t),
           bonuses: grounds.bonusesOf(groundsOf[i], t),
+          // Guild raids: level, tablet bonuses, and the raids open or being fought. Left out while off.
+          ...(raids[i] ? { raid: raids[i] } : {}),
           members: sortMembers(byGuild.get(String(guild._id))),
         })),
         claims,
@@ -582,6 +615,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       const { steamId, player } = await adminPlayer(ctx);
       await store.setBanned(steamId, true);
       await market.closeListings({ sellerId: steamId }, 'cancelled');
+      await raid.playerGone(steamId);
       const owned = (await store.membershipsOf(steamId)).filter((m) => m.guild.ownerId === steamId).map((m) => m.guild);
       await store.purgePlayerChildren(steamId);
       // Keep them on the roster of guilds they own, so those guilds stay consistent until they are dealt with.
@@ -641,6 +675,13 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         players.push({ id: p._id, name: p.name, banned: p.banned === true, lastSeen: ms(p.lastSeen), guilds });
       }
       return { players };
+    },
+
+    // What the raid cheat limits turned down, newest first: for everyone, or for one player.
+    async adminRaidRefusals(ctx) {
+      await adminAuth(ctx);
+      const steamId = ctx.body.steamId === undefined ? null : vSteamId(ctx.body.steamId);
+      return { refusals: await raid.refusals(steamId) };
     },
 
     async searchGuilds({ query }) {
@@ -710,6 +751,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         // Games reload a page when its number moves.
         if (changed.includes('market')) await store.bumpMarket(ctx.gid);
         if (changed.some((key) => key === 'grounds' || key.startsWith('grounds:'))) await store.bumpGrounds(ctx.gid);
+        // The tablet's bonuses stop and start with raids, and one of them changes the Guild Grounds amounts.
+        if (changed.includes('raids')) await Promise.all([store.bumpRaid(ctx.gid), store.bumpGrounds(ctx.gid)]);
         guild = { ...guild, featuresOff: offKeys(after) };
       }
       return { guild: guildOut(guild, { rank: 'owner' }) };
@@ -830,6 +873,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       await store.deleteMember(ctx.gid, me);
       await market.closeListings({ guildId: ctx.gid, sellerId: me }, 'left_guild');
       await store.deleteOffers({ guildId: ctx.gid, buyerId: me });
+      await raid.memberLeft(ctx.gid, me);
       await grounds.memberLeft(ctx.gid);
       return { ok: true };
     },
@@ -843,6 +887,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       await store.deleteMember(ctx.gid, t.target);
       await market.closeListings({ guildId: ctx.gid, sellerId: t.target }, 'left_guild');
       await store.deleteOffers({ guildId: ctx.gid, buyerId: t.target });
+      await raid.memberLeft(ctx.gid, t.target);
       await grounds.memberLeft(ctx.gid);
       return { ok: true };
     },
@@ -911,12 +956,14 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['POST', 'admin/delete-guild', h.adminDeleteGuild, { auth: false }],
     ['POST', 'admin/find-player', h.adminFindPlayer, { auth: false }],
     ['POST', 'admin/stats', h.adminStats, { auth: false }],
+    ['POST', 'admin/raid-refusals', h.adminRaidRefusals, { auth: false }],
     ['GET', 'me', h.me],
     ['GET', 'features', h.features],
     ['POST', 'testers', h.setTesters],
     ['POST', 'testers/messages', h.postTesterMessage],
     ['DELETE', 'me', h.deleteMe],
     ['PUT', 'me/profile', h.putProfile],
+    ['PUT', 'me/look', h.putLook],
     ['GET', 'players/:id/profile', h.getProfile],
     ['POST', 'guilds', h.createGuild],
     ['GET', 'guilds/search', h.searchGuilds],
@@ -936,7 +983,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['GET', 'guilds/:id/messages', h.history],
     ...market.routes,
     ...grounds.routes,
-  ].map(([method, pattern, fn, opts]) => ({ method, parts: pattern.split('/'), fn, auth: opts?.auth !== false }));
+    ...raid.routes,
+  ].map(([method, pattern, fn, opts]) => ({ method, parts: pattern.split('/'), fn, auth: opts?.auth !== false, bucket: opts?.bucket }));
 
   function match(method, segs) {
     let pathMatched = false;
@@ -984,7 +1032,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         if (player.banned) throw banned();
         ctx.me = steamId;
         ctx.player = player;
-        await rate(steamId, req.method === 'GET' ? 'read' : 'write');
+        await rate(steamId, route.bucket ?? (req.method === 'GET' ? 'read' : 'write'));
       }
       const out = await route.fn(ctx);
       return out && typeof out.status === 'number' && out.body ? out : { status: 200, body: out };

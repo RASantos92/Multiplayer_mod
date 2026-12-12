@@ -1144,7 +1144,7 @@ test('feature switches: owner only, validated, shown wherever the guild is', asy
   const offOf = async (p) => (await ok(p, 'POST', '/sync', {})).guilds.find((x) => x.id === guild.id).off;
 
   const { features } = await ok(member, 'GET', '/features');
-  assert.deepEqual(features.map((f) => f.id), ['grounds', 'market', 'partyXp', 'partyCombat']);
+  assert.deepEqual(features.map((f) => f.id), ['grounds', 'market', 'partyXp', 'partyCombat', 'raids']);
   assert.equal(features[0].parts.length, 35);
   assert.deepEqual(features[0].parts[0], { id: 'gatehouse', name: 'Gatehouse', group: 'Perimeter' });
   assert.deepEqual(await offOf(member), []);
@@ -1170,4 +1170,55 @@ test('feature switches: owner only, validated, shown wherever the guild is', asy
   assert.deepEqual([...again.guild.featuresOff].sort(), ['grounds:moat', 'partyCombat', 'partyXp']);
   await ok(owner, 'PATCH', path, { features: { 'grounds:moat': true, partyXp: true, partyCombat: true } });
   assert.deepEqual(await offOf(member), []);
+});
+
+// ---------- member looks: portrait and name color ----------
+
+test('look: set it, guild mates see it, and it can be cleared', async () => {
+  const owner = await newPlayer('Owner');
+  const mate = await newPlayer('Mate');
+  const guild = await newGuild(owner);
+  await addTo(guild, owner, mate);
+  const seen = async () => {
+    const sync = await ok(owner, 'POST', '/sync', {});
+    return sync.guilds.find((g) => g.id === guild.id).members.find((m) => m.id === mate.id);
+  };
+
+  // Nothing is sent for a player who never picked a look.
+  assert.deepEqual((await ok(mate, 'GET', '/me')).look, { portrait: '', color: 0 });
+  assert.equal('portrait' in (await seen()), false);
+  assert.equal('color' in (await seen()), false);
+
+  const put = await ok(mate, 'PUT', '/me/look', { portrait: 'MelvorBase:Companion', color: 5, junk: 1 });
+  assert.deepEqual(put.look, { portrait: 'MelvorBase:Companion', color: 5 });
+  assert.deepEqual((await ok(mate, 'GET', '/me')).look, put.look);
+  const row = await seen();
+  assert.deepEqual([row.portrait, row.color], ['MelvorBase:Companion', 5]);
+  // The guild page shows the same.
+  const page = await ok(owner, 'GET', `/guilds/${guild.id}`);
+  assert.equal(page.members.find((m) => m.id === mate.id).portrait, 'MelvorBase:Companion');
+
+  // An empty body clears both.
+  await ok(mate, 'PUT', '/me/look', {});
+  assert.equal('portrait' in (await seen()), false);
+  assert.equal('color' in (await seen()), false);
+});
+
+test('look: validation', async () => {
+  const p = await newPlayer('Picky');
+  await ok(p, 'PUT', '/me/look', { portrait: 'A:B', color: 15 });
+  const bad = [
+    { portrait: 5 },
+    { portrait: 'NoNamespace' },
+    { portrait: 'A:B:C' },
+    { portrait: 'A:<b>' },
+    { portrait: `A:${'x'.repeat(80)}` },
+    { color: 16 },
+    { color: -1 },
+    { color: 1.5 },
+    { color: '3' },
+  ];
+  for (const body of bad) await fails(400, 'invalid_look', p, 'PUT', '/me/look', body);
+  // A refused change leaves the stored look alone.
+  assert.deepEqual((await ok(p, 'GET', '/me')).look, { portrait: 'A:B', color: 15 });
 });

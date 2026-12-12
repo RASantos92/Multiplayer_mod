@@ -11,7 +11,7 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.9.0";
+    public const string Version = "0.11.0";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
@@ -41,6 +41,10 @@ public static class ModEntry
     /// <summary>Guild Grounds: the player's own tasks and the bonuses they earn (created with the guild service).</summary>
     internal static GroundsService? Grounds { get; private set; }
 
+    /// <summary>Guild raids: stones, the Guild Tablet's bonuses and the raid I am in (created with the guild service).</summary>
+    internal static RaidService? Raids { get; private set; }
+
+    private static readonly RaidStoneBonus s_stoneBonus = new();
     private static readonly GroundsBonus s_groundsBonus = new();
     private static readonly JoinWatch s_joins = new();
     private static GuildNews? s_news;
@@ -88,6 +92,7 @@ public static class ModEntry
             s_guilds.Party = false;
             s_guilds.CombatParty = false;
             s_guilds.Fighting = false;
+            s_guilds.Raiding = Raids?.Current != null;
             Fight.Clear();
             s_joins.Clear();
             return;
@@ -112,6 +117,14 @@ public static class ModEntry
             // Each bonus only counts the mates from guilds where it is switched on, for the guild and for me.
             IReadOnlyList<MemberInfo> party = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyXp);
             IReadOnlyList<MemberInfo> fighters = s_activity == null ? Array.Empty<MemberInfo>() : s_guilds.FindParty(s_activity.Key, Features.PartyCombat);
+            // In a raid everyone's own damage already counts in full on the server: no shared damage on top.
+            if (Raids?.Fighting == true) fighters = Array.Empty<MemberInfo>();
+            s_guilds.Raiding = Raids?.Current != null;
+            // What the Guild Tablets of my guilds add to training and fighting together (see RaidService).
+            IReadOnlyDictionary<string, long> tablet = Raids != null && s_guilds.AnyFeatureOn(Features.Raids) ? Raids.Bonuses : s_noBonuses;
+            Boost.ExtraXp = Math.Min(tablet.GetValueOrDefault("coopXp"), 25) / 100.0;
+            Boost.ExtraInterval = Math.Min(tablet.GetValueOrDefault("coopInterval"), 25);
+            Fight.ExtraDamage = Math.Min(tablet.GetValueOrDefault("coopDps"), 25) / 100.0;
             Boost.Update(game, s_activity, component, party, s_guilds.LastSyncUtc);
             Fight.Update(s_combat, fighters, s_guilds.LastSyncUtc, s_guilds.ServerNow);
             s_guilds.Party = party.Count > 0 || Boost.Active;
@@ -151,17 +164,22 @@ public static class ModEntry
                 : mates.Count == 2 ? mates[0].Name + " and " + mates[1].Name
                 : mates[0].Name + " and " + (mates.Count - 1) + " others";
             bool fight = activity.EntityId == CombatAccess.EntityId;
-            notifier.Announce(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+            // One mate: their portrait and name colour, if they picked any (see Looks).
+            Godot.Texture2D? face = mates.Count == 1 ? Looks.PortraitOf(guilds, mates[0]) : null;
+            string shown = mates.Count == 1 && Looks.ColorOf(Looks.ColorOf(guilds, mates[0])) != null
+                ? Looks.Bbcode(Notifier.Plain(who), mates[0].Color)
+                : "[color=green]" + Notifier.Plain(who) + "[/color]";
+            notifier.Announce(face ?? Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
                 mates.Count == 1 ? "A guild mate joined you!" : "Guild mates joined you!",
-                "[b][color=green]" + Notifier.Plain(who) + "[/color][/b] " + (mates.Count == 1 ? "is" : "are") + " now "
+                "[b]" + shown + "[/b] " + (mates.Count == 1 ? "is" : "are") + " now "
                 + (fight ? "fighting" : "training") + " with you\n" + Notifier.Plain(activity.Name));
         };
 
         // Leaving is quieter than joining, and every one is shown.
-        s_joins.Left += (name, activity) =>
+        s_joins.Left += (id, name, activity) =>
         {
             if (guilds.Mine.IsOff(Features.Notices)) return;
-            notifier.Toast(Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
+            notifier.Toast(Looks.PortraitOf(guilds, guilds.MemberById(id)) ?? Icons.Skill(activity.SkillName) ?? Icons.Game("res://Assets/Icons/friends.png"),
                 name + " left", "No longer with you on " + activity.Name);
         };
 
@@ -182,9 +200,29 @@ public static class ModEntry
             });
         };
 
-        panel.Incoming += (channel, name, text) =>
+        // Raid Requests, and a fighter falling or leaving, obey the same "Guild notifications" switch.
+        if (Raids != null)
         {
-            if (!guilds.Mine.IsOff(Features.ChatNotices)) notifier.Toast(Icons.Chat, name + " (" + channel + ")", text);
+            Raids.Called += call =>
+            {
+                if (guilds.Mine.IsOff(Features.Notices) || !guilds.FeatureOn(call.GuildId, Features.Raids)) return;
+                if (s_hook?.ShowRaidRequest(call) != true)
+                {
+                    notifier.Toast(Icons.Skill("Combat"), "Raid Request", (call.Leader.Length > 0 ? call.Leader : "A guild mate") + " asks you to join a level " + call.Level + " raid");
+                }
+            };
+            Raids.News += (title, detail, down) =>
+            {
+                if (!guilds.Mine.IsOff(Features.Notices)) notifier.Toast(down ? Icons.Skull : Icons.Skill("Combat"), title, detail);
+            };
+        }
+
+        panel.Incoming += (channel, playerId, name, text) =>
+        {
+            if (guilds.Mine.IsOff(Features.ChatNotices)) return;
+            // The writer's portrait, if they picked one; friends-lobby messages have no guild member behind them.
+            Godot.Texture2D? face = playerId.Length > 0 ? Looks.PortraitOf(guilds, guilds.MemberById(playerId)) : null;
+            notifier.Toast(face ?? Icons.Chat, name + " (" + channel + ")", text);
         };
     }
 
@@ -205,6 +243,9 @@ public static class ModEntry
                 Market.Notice += text => s_panel.AddSystemLine("Marketplace: " + text);
                 Grounds = new GroundsService(s_guilds);
                 Grounds.Notice += text => s_panel.AddSystemLine("Guild Grounds: " + text);
+                Raids = new RaidService(s_guilds);
+                Raids.Notice += text => s_panel.AddSystemLine("Raids: " + text);
+                Raids.News += (title, detail, _) => s_panel.AddSystemLine("Raids: " + title + " (" + detail + ")");
                 s_panel.BindGuilds(s_guilds);
                 AddNotifications(s_guilds, s_panel);
                 s_hook = new GameUiHook(s_tree, s_panel, s_guilds);
@@ -235,6 +276,14 @@ public static class ModEntry
                 s_guilds.Tick(delta);
                 GameWork(delta);
                 Fight.Frame(CurrentGame(), delta);
+                try
+                {
+                    Raids?.Frame(CurrentGame(), delta);
+                }
+                catch (Exception e)
+                {
+                    Log("Raid work failed: " + e);
+                }
                 s_sinceMarket += delta;
                 if (s_sinceMarket >= 0.5)
                 {
@@ -257,6 +306,22 @@ public static class ModEntry
                     catch (Exception e)
                     {
                         Log("Guild Grounds work failed: " + e);
+                    }
+                    try
+                    {
+                        Game? game = CurrentGame();
+                        Raids?.Tick(game);
+                        if (game != null && Raids != null)
+                        {
+                            // The level 4 bonus of the stone in the loadout I am wearing; nothing from a stone in a tablet.
+                            RaidStone? stone = s_guilds.AnyFeatureOn(Features.Raids) ? Raids.Equipped(game) : null;
+                            if (stone != null && stone.L4Kind.Length > 0) s_stoneBonus.Update(game, stone.L4Kind, stone.L4Value, Raids.SkillsOf(stone.Skill), stone.Skill == "Combat");
+                            else s_stoneBonus.Update(game, "", 0, Array.Empty<string>(), false);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Log("Raid work failed: " + e);
                     }
                 }
             }

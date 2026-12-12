@@ -32,6 +32,11 @@ export const FEATURES = [
     name: 'Fight together',
     text: 'Members fighting the same enemy add part of their damage to each other\'s fights.',
   },
+  {
+    id: 'raids',
+    name: 'Guild Raids',
+    text: 'Members fight a weekly boss together with Raid Stones. While off, nobody can raid and the Guild Tablet gives no bonus; stones and the guild\'s raid level are kept.',
+  },
 ];
 
 const KEYS = new Set(FEATURES.flatMap((f) => [f.id, ...(f.parts ?? []).map((p) => `${f.id}:${p.id}`)]));

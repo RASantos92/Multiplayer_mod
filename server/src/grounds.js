@@ -20,6 +20,7 @@
 import { HttpError } from './app.js';
 import { featureOff, partOff } from './features.js';
 import { GROUPS, STEP, TIERS } from './groundsData.js';
+import { raidBonusOf } from './raidData.js';
 
 export const GROUNDS_LIMITS = {
   maxQty: 1_000_000, // items in one donation
@@ -62,7 +63,8 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
     return t >= until - G.renewMs ? 'renew' : 'active';
   }
   const isOff = (guild, loc) => partOff(guild, 'grounds', loc.id);
-  const needOf = (task, members) => task.need * UNIT * Math.max(1, members);
+  // Raid Stones in the guild's tablet can lower every amount by a few percent.
+  const needOf = (task, members, guild) => Math.ceil(task.need * UNIT * Math.max(1, members) * (1 - raidBonusOf(guild, 'groundsNeed') / 100));
 
   /** The bonuses a guild has right now, for /sync: [{id, value}] with `value` in percent. */
   function bonusesOf(guild, t = now()) {
@@ -94,7 +96,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
   async function settle(guild, members, p, t) {
     for (const loc of LOCATIONS) {
       if (phase(guild, loc, t) === 'active' || isOff(guild, loc)) continue;
-      if (!loc.tasks.every((task) => (p[task.id] ?? 0) >= needOf(task, members))) continue;
+      if (!loc.tasks.every((task) => (p[task.id] ?? 0) >= needOf(task, members, guild))) continue;
       const was = guild.groundsDone?.[loc.id] ?? null;
       // Renewed in time, the new 30 days start where the old ones end.
       const until = new Date(Math.max(t, ms(was)) + G.bonusMs);
@@ -118,7 +120,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
       for (const [id, n] of Object.entries(doc.p ?? {})) {
         const task = TASKS.get(id);
         if (!task || !(n > 0)) continue;
-        const room = needOf(task, ids.length) - (p[id] ?? 0);
+        const room = needOf(task, ids.length, guild) - (p[id] ?? 0);
         const got = Math.min(room, n);
         if (got <= 0) continue;
         p[id] = (p[id] ?? 0) + got;
@@ -139,7 +141,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
   async function apply(guild, members, playerId, adds, t) {
     const list = [...adds]
       .filter(([task, add]) => add > 0 && phase(guild, PLACE.get(task), t) !== 'active' && !isOff(guild, PLACE.get(task)))
-      .map(([task, add]) => ({ task, add, need: needOf(TASKS.get(task), members) }));
+      .map(([task, add]) => ({ task, add, need: needOf(TASKS.get(task), members, guild) }));
     const accepted = new Map();
     if (!list.length) return { accepted, guild };
 
@@ -190,7 +192,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
       const names = new Map(roster.map((m) => [m.playerId, m.name]));
 
       const taskOut = (task, hidden) => {
-        const need = needOf(task, members);
+        const need = needOf(task, members, guild);
         const have = hidden ? need : Math.min(need, p[task.id] ?? 0);
         const gave = hidden ? [] : givers
           .map((g) => ({ id: g.playerId, name: names.get(g.playerId) ?? 'Former member', amount: g.t?.[task.id] ?? 0 }))

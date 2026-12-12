@@ -247,6 +247,7 @@ internal sealed class CombatTabHook
             title.AddThemeColorOverride("font_color", color);
             var titleRow = new HBoxContainer();
             titleRow.AddThemeConstantOverride("separation", 6);
+            if (Looks.PortraitOf(_guilds, _guilds.MemberById(fighter.Id)) is Texture2D portrait) titleRow.AddChild(Looks.Picture(portrait, 32));
             titleRow.AddChild(swatch);
             titleRow.AddChild(title);
             box.AddChild(titleRow);

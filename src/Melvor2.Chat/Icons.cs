@@ -16,7 +16,28 @@ internal static class Icons
         </svg>
         """;
 
+    private const string SkullSvg = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+          <g fill="#E2DBCD">
+            <rect x="4" y="40" width="56" height="7" rx="3.5" transform="rotate(28 32 43.5)"/>
+            <rect x="4" y="40" width="56" height="7" rx="3.5" transform="rotate(-28 32 43.5)"/>
+            <circle cx="32" cy="24" r="17"/>
+            <rect x="22" y="34" width="20" height="12" rx="3"/>
+          </g>
+          <circle cx="25" cy="24" r="5" fill="#2B2A27"/>
+          <circle cx="39" cy="24" r="5" fill="#2B2A27"/>
+          <rect x="30" y="30" width="4" height="6" rx="2" fill="#2B2A27"/>
+          <rect x="27" y="40" width="2" height="6" fill="#2B2A27"/>
+          <rect x="31" y="40" width="2" height="6" fill="#2B2A27"/>
+          <rect x="35" y="40" width="2" height="6" fill="#2B2A27"/>
+        </svg>
+        """;
+
     private static Texture2D? s_chat;
+    private static Texture2D? s_skull;
+
+    /// <summary>Skull and crossbones, for a raid fighter who has fallen or left.</summary>
+    public static Texture2D Skull => s_skull ??= FromSvg(SkullSvg);
 
     public static Texture2D Chat => s_chat ??= FromSvg(ChatSvg);
 

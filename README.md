@@ -134,6 +134,55 @@ Good to know:
 - Up to version 0.6.1 a guild shared its progress. Since then everyone has their own, starting from what they contributed themselves.
 - Needs version 0.6.0 or newer.
 
+**Guild Raids**
+
+The **Raids** tab in the Guild window is where guild members fight one boss together, every week, for rewards. A raid needs at least 2 players and holds up to 5.
+
+*Raid Stones*
+
+- You need a **Raid Stone** to raid. On the **Raid Stones** page, pick a stone on the left and click **Create**. A stone is made from one kind of gem and the same number of one kind of ore, and the pair decides the stone's skill (for example Uncut Sapphire + Runite Ore is the Fishing stone). There is a stone for every skill, one for Combat and one for passive activities. Rarer gems need fewer.
+- Creating a stone takes the gems and ore out of your bank for good. You click twice to confirm.
+- A guild unlocks raids as soon as any member creates its first stone.
+- **Equip** a stone to put it in the Raid Stone slot of the loadout you are wearing. Each loadout has its own slot. A stone is not a game item: it lives on the guild server and the slot is shown on the Raid Stones page, not on the game's equipment screen.
+- A stone can earn two bonuses, each once, for good: one for you at raid level 4 and one for the guild at raid level 5. Your bonus only applies while the stone is equipped in the loadout you are wearing.
+
+*The Guild Tablet*
+
+- The round **Guild Tablet** has 50 slots, shared by the guild. Put a stone in with **To tablet**.
+- A stone's guild bonus counts for every member, but only while the stone is in the tablet. Bonuses of the same kind add up, to 25% at most.
+- A stone in the tablet gives you nothing yourself and cannot be used to raid: it is either equipped or in the tablet. Take it out again at any time. The owner and officers can take anyone's stone out; it goes back to its owner.
+- If you leave the guild, your stones come out of its tablet and stay yours.
+
+*Raiding*
+
+- There are five levels. Each rewards you once a week; the guild's week starts with its first raid. After you have cleared a level you can still help others with it, for no reward.
+- Click **Open** next to a level to open a waiting area, then **Send Raid Request**: every guild mate who is online gets a small window with a button that takes them there (or to the Raid Stones page if they have no stone equipped). They see it within about a minute. Whoever opened the raid clicks **Start the raid**.
+- The boss is the strongest monster of a random combat area. When the raid starts, your character stops what it is doing and fights it in your own game, at full strength. The guild server keeps the boss's real health: everyone's damage comes off the same bar.
+- The boss has as much health as the whole party needs about 1.5 to 4 minutes to get through, depending on the level. On levels 3 and 4 it is 5% stronger than the party's average combat level, on level 5 10%.
+- The raid is won when the boss falls while at least one fighter is standing. If you die you stay in the raid and watch, and you are still rewarded if the others win. Everyone is told when a fighter falls or leaves, and that fighter's box shows a skull and crossbones.
+- **Leaving gives no reward.** Stopping combat, fighting something else, closing the game, pausing or losing the connection for more than about 15 seconds all count as leaving.
+- You really fight the boss, so you can die, but the mod switches the game's death penalty off for the raid fight: you should not lose an item. (This is new; if you ever do lose one in a raid, please report it.)
+
+*Rewards*
+
+| Level | Gold (share of the gold your character has earned in its lifetime) | Also |
+| --- | --- | --- |
+| 1 | 0.05% | |
+| 2 | 0.1% | |
+| 3 | 0.2% | Resources from your stone's skill worth as much as the gold, only ones you have unlocked. They wait in the **guild chest**, on the Raids tab and at the top of the Marketplace, until you click **Collect**. (The Combat and Passive stones give none.) |
+| 4 | 0.3% | A bonus on your stone: 5% XP, or a 5% shorter interval, in its skill. |
+| 5 | 0.5% | A guild bonus on your stone, which only counts in the Guild Tablet. One is picked for the guild each week: +1% fight together damage, +1% train together XP, 2% shorter interval while training together, 1% lower Guild Grounds requirements, +1% raid damage or +1% raid gold. |
+
+- Every level has a smallest and a largest amount of gold, whatever you have earned.
+- **Guild raid level:** each rewarded player earns the guild raid XP. The guild has levels 1 to 99, and every 5 levels raise raid gold by 1%.
+- "Gold earned" is counted by the mod from the game's own statistics: gold from combat, Firemaking and Slayer, from selling and burying items, and from quests. Gold the mod gives you (marketplace sales, raid rewards) is not counted.
+
+Good to know:
+
+- The guild server cannot see anyone's game, so it limits what it accepts: damage is capped by the damage per second you came in with, a boss that falls impossibly fast does not count, and gold earned may only grow so fast. A raid that is "not counted" rewards nobody.
+- The shorter-interval bonus exists for the skills whose speed the mod can change: Woodcutting, Mining, Fishing, Cooking, Smithing, Crafting, Fletching, Runecrafting, Beastcrafting, Thieving, Farming and Ranching.
+- Everyone raiding needs version 0.10.0 or newer.
+
 **Notifications**
 
 The mod tells you what happens in your guilds, using the game's own notifications.
@@ -143,9 +192,17 @@ The mod tells you what happens in your guilds, using the game's own notification
 - **A guild mate joins you:** when a guild mate starts the same action or fight as you, a large announcement appears, like the one for a level up. To keep it calm there is at most one every 5 minutes, however many people join or leave in that time. Mates who were already there when you started are not announced.
 - **A guild mate leaves:** when one of them stops or goes offline, a small notification says who left. This one has no 5-minute limit. Nothing shows when you are the one who stops.
 - **Chat messages:** a message in a guild chat, the tester chat or your friends chat shows as a small notification, unless you are looking at that channel.
+- **Raids:** a Raid Request shows as a small window with a button to the waiting area. A fighter falling or leaving your raid, the raid starting and its result show as small notifications.
 - **Switching them off:** under **My features**, untick **Guild notifications** and/or **Chat message notifications**.
 - "New" means new to this PC: the mod remembers the members and locations it last saw in a small file next to your guild key. The first time it sees a guild it shows nothing.
 - Needs version 0.9.0 or newer. Nothing extra is sent to the server for this.
+
+**Portraits and name colours**
+
+- In the Guild window, click **My look** (bottom left). Pick one of the game's characters as your portrait and a colour for your name. It changes as soon as you pick, and applies in all your guilds.
+- Guild mates see your portrait in the member list, in your profile, on your box when you fight together, and on notifications about you. Your name gets its colour in the member list and in guild chat.
+- The list shows every character portrait in the game, including characters you may not have met in the story yet.
+- If you would rather not see other people's portraits and colours, untick **Member portraits and name colours** under **My features**. Others still see yours.
 
 **Tester chat (optional)**
 
@@ -159,13 +216,14 @@ If you want to talk about the mod with other players or report a bug, click **Jo
 
 **Switching features off**
 
-Guild Grounds, the Marketplace, the bonus XP for training together and the shared damage for fighting together are all optional.
+Guild Grounds, the Marketplace, Guild Raids, the bonus XP for training together and the shared damage for fighting together are all optional.
 
 - **For yourself:** click **My features** at the bottom left of the Guild window and untick what you do not want. A feature you switch off is hidden and stops touching your game: with Guild Grounds off you get no bonuses and nothing you do is counted. It is saved on this PC, your guild mates are not affected, and you can switch it back on at any time.
 - **For a whole guild (owner only):** open the **Owner** tab and scroll to **Features**. Untick a feature and it is off for every member. Under Guild Grounds you can also switch off single locations.
 - Switching Guild Grounds or a location off pauses it: progress is kept and a finished place's bonus comes back when it is switched on again, but its 30 days keep running.
 - Switching the Marketplace off for a guild sends every listed item back to its seller.
 - With the Marketplace off for yourself, listings you already made stay up until you switch it back on and take them down. Anything on its way to you still arrives.
+- With Guild Raids off, the Raids tab is hidden, nobody gets Raid Requests, and stone and Guild Tablet bonuses stop counting. Stones are kept, can still be taken out of the tablet, and rewards already earned still arrive.
 
 - **Notifications** are under **My features** too, for yourself only: a guild owner cannot switch them for others.
 
@@ -284,11 +342,13 @@ Once you click **Enable Guilds**, the mod sends:
 - your guild chat messages (deleted after 14 days), and, only if you join the tester chat, the messages you write there, which every player in that chat can read
 - what you are doing right now (the skill and the exact action), and when you were last online
 - all your skill levels and the gear you have equipped
+- the portrait and name colour you pick under **My look**, if you pick any: which of the game's portraits and which colour, not a picture
 - while you are fighting: your health, damage per second, combat level, attack speed and chance to hit
 - your marketplace listings and offers: the item, quantity and price
 - for Guild Grounds: for the things its tasks ask for, how many you did since the last report (monsters defeated, animals trapped, Agility courses, Thieving targets, and items made, gathered, burned or buried), and the items you donate; guild mates can see how much you contributed to each task
+- for Guild Raids: the Raid Stones you create and where they are; when you enter a raid, your combat level, damage per second, health, the level of your stone's skill and how much gold your character has earned in its lifetime; when you open a raid, the monster your game picked as boss; and during the fight, every couple of seconds, the damage you dealt and your health. The others in the raid see your name, combat level, health and damage, and your guild sees your stones in the Guild Tablet. When the server turns a number down as impossible (too much damage, gold growing too fast), it keeps a record of it for the person running the server. Nobody is banned automatically.
 
-It never sends your save, your bank, or anything about your Steam or game account. Other members of your guilds can see your name, rank, online status, current action, skill levels, equipped gear and, while you fight, your health and damage.
+It never sends your save, your bank, or anything about your Steam or game account. Other members of your guilds can see your name, portrait and name colour, rank, online status, current action, skill levels, equipped gear and, while you fight, your health and damage.
 
 If you enabled guilds on an earlier version, the Guild window shows the updated notice once and waits for you to accept it before sending the new information.
 

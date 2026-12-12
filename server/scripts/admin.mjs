@@ -6,6 +6,7 @@
 //   node scripts/admin.mjs unban <steamId>
 //   node scripts/admin.mjs delete-guild "<guild name>"        remove a guild, whoever owns it
 //   node scripts/admin.mjs reset <steamId>                    let a player who lost their key file back in
+//   node scripts/admin.mjs refusals [steamId]                 what the raid cheat limits turned down, newest first
 //
 // ban:    the player can no longer use guilds with that Steam account. They are removed from the guilds they
 //         are in, and their chat messages, marketplace listings, offers, requests and invites are removed.
@@ -13,6 +14,9 @@
 //         Items they had listed wait for them and come back if you unban them.
 //         A ban is by Steam ID: it does not stop the same person using a different Steam account.
 // delete-guild: the same as the owner disbanding it. Listed items go back to their sellers. Cannot be undone.
+// refusals: every raid report the server cut down or did not count, with the numbers: damage above what
+//         the fighter came in with, lifetime gold that fell or grew too fast, a boss that fell too quickly.
+//         Nobody is banned automatically; this is for you to look at. Kept for 60 days.
 // reset:  for "This Steam account already enabled guilds on another PC". Forgets the old key; the next time
 //         they click Enable Guilds their game sets a new one. Guilds and marketplace items are kept.
 //         Only do this for someone you are sure owns that Steam account: whoever enables guilds with that
@@ -39,6 +43,7 @@ const commands = {
   unban: { path: 'unban', body: { steamId: value }, ok: isSteamId },
   reset: { path: 'reset-player', body: { steamId: value }, ok: isSteamId },
   'delete-guild': { path: 'delete-guild', body: { name: value }, ok: value.length >= 3 },
+  refusals: { path: 'raid-refusals', body: isSteamId ? { steamId: value } : {}, ok: value === '' || isSteamId },
 };
 const chosen = commands[command];
 if (!chosen?.ok) {
@@ -50,6 +55,7 @@ if (!chosen?.ok) {
     '  node scripts/admin.mjs unban <17-digit Steam ID>',
     '  node scripts/admin.mjs delete-guild "<guild name>"',
     '  node scripts/admin.mjs reset <17-digit Steam ID>',
+    '  node scripts/admin.mjs refusals [17-digit Steam ID]',
   ].join('\n'));
   process.exit(1);
 }
@@ -93,6 +99,13 @@ switch (command) {
     }[body.registration]);
     break;
   }
+  case 'refusals':
+    if (!body.refusals.length) console.log('Nothing has been refused.');
+    for (const { at, kind, playerId, ...numbers } of body.refusals) {
+      const when = new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+      console.log(`${when}  ${playerId}  ${kind.padEnd(14)} ${Object.entries(numbers).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    }
+    break;
   case 'find':
     if (!body.players.length) console.log('No players found.');
     for (const p of body.players) {

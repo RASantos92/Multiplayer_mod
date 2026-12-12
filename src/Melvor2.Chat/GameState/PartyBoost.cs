@@ -49,8 +49,19 @@ internal sealed class PartyBoost
     /// <summary>How many other players the bonus counts.</summary>
     public int Partners { get; private set; }
 
-    /// <summary>The whole bonus as a fraction: 0.10 with two other players.</summary>
-    public double TotalPercent => Percent * Partners;
+    /// <summary>The whole bonus as a fraction: 0.10 with two other players, plus what the Guild Tablet adds.</summary>
+    public double TotalPercent => Percent * Partners + ExtraXp;
+
+    /// <summary>
+    /// Set by the mod from the Guild Tablet's bonuses (see RaidService): more XP while training together, as a
+    /// fraction, and a shorter interval while training together, in percent. Both are part of this bonus, so
+    /// they run on the same lease and never reach offline progress.
+    /// </summary>
+    public double ExtraXp { get; set; }
+    public long ExtraInterval { get; set; }
+
+    private string Key(ActivityInfo mine, int count) =>
+        mine.Key + "#" + count + "#" + ExtraXp.ToString(System.Globalization.CultureInfo.InvariantCulture) + "#" + ExtraInterval;
 
     /// <summary>"+10%"</summary>
     public string PercentText => "+" + Math.Round(TotalPercent * 100) + "%";
@@ -85,7 +96,7 @@ internal sealed class PartyBoost
         string names = string.Join(", ", party.Take(count).Select(p => p.Name));
 
         // The key includes the head count, so the bonus is rebuilt when someone joins or leaves.
-        if (wanted && mine!.Key + "#" + count == _boostedKey)
+        if (wanted && Key(mine!, count) == _boostedKey)
         {
             _leaseUntilUtc = syncedAtUtc.AddSeconds(LeaseSeconds);
             PartnerName = names;
@@ -138,18 +149,22 @@ internal sealed class PartyBoost
             }
             if (targets.Count == 0) throw new InvalidOperationException("no experience component to boost");
 
-            string value = (Percent * count).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string json = "{\"Global\":[],\"Component\":[" + string.Join(",", targets.Select(t =>
+            string value = (Percent * count + Math.Clamp(ExtraXp, 0, 0.25)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            List<string> entries = targets.Select(t =>
                 "{\"Stat\":{\"StatsType\":\"MelvorBase:Experience\",\"Name\":\"PercentXPGained\"},"
                 + "\"LocalContext\":{\"Component\":{\"Entity\":" + JsonSerializer.Serialize(t.Entity)
-                + ",\"Component\":" + JsonSerializer.Serialize(t.Component) + "}},\"Value\":" + value + "}")) + "]}";
+                + ",\"Component\":" + JsonSerializer.Serialize(t.Component) + "}},\"Value\":" + value + "}").ToList();
+            // The Guild Tablet's shorter interval, for the skills whose interval the mod knows how to change.
+            int colon = mine.EntityId.IndexOf(':');
+            if (ExtraInterval > 0 && colon >= 0) entries.AddRange(GroundsBonus.Entries("speed:" + mine.EntityId.Substring(colon + 1), Math.Min(ExtraInterval, 25)));
+            string json = "{\"Global\":[],\"Component\":[" + string.Join(",", entries) + "]}";
             using JsonDocument doc = JsonDocument.Parse(json);
             var values = new ModifierValues(game.Data, doc.RootElement);
 
             _modifiers.Remove(_source); // Never stack: at most one party bonus exists.
             _modifiers.Add(_source, values);
 
-            _boostedKey = mine.Key + "#" + count;
+            _boostedKey = Key(mine, count);
             Partners = count;
             _leaseUntilUtc = syncedAtUtc.AddSeconds(LeaseSeconds);
             PartnerName = partner;
