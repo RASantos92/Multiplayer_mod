@@ -5,13 +5,20 @@ using Steamworks;
 
 namespace Melvor2.Chat.Guilds;
 
-internal sealed record GuildInfo(string Id, string Name, string Description, string OwnerId, string Rank);
+/// <summary>Tier is the id of the custom tier I am in (see GuildTier), or empty.</summary>
+internal sealed record GuildInfo(string Id, string Name, string Description, string OwnerId, string Rank, string Tier = "");
+
+/// <summary>
+/// A custom tier a guild's owner and officers made for its members (at most GuildService.MaxTiers), with the
+/// guild features its members may not use. Owners and officers are never in one.
+/// </summary>
+internal sealed record GuildTier(string Id, string Name, HashSet<string> Off);
 
 /// <summary>ActionEntity / ActionTarget are game ids; empty when the member is idle or on an older mod.</summary>
 internal sealed record MemberInfo(string Id, string Name, string Rank, long LastSeen, string Skill, long Level,
     string ActionEntity, string ActionTarget, string ActionName,
     string ActionArea = "", long Hp = 0, long MaxHp = 0, long Dps = 0, long CombatLevel = 0, long IntervalMs = 0, long HitPercent = 0, long MinHit = 0, long MaxHit = 0,
-    string Portrait = "", long Color = 0)
+    string Portrait = "", long Color = 0, string Tier = "")
 {
     public bool HasAction => ActionEntity.Length > 0 && ActionTarget.Length > 0;
 
@@ -145,8 +152,20 @@ internal sealed class GuildService
     /// <summary>What a guild owner can switch, as the server lists it. Empty until loaded, or on an older server.</summary>
     public List<GuildFeature> Catalogue { get; } = new();
 
-    /// <summary>The switches each guild's owner has turned off, by guild id.</summary>
+    /// <summary>
+    /// What is off for me in each guild, by guild id: the switches its owner turned off plus, when I am in a
+    /// custom tier, what that tier lacks (the server sends the two merged).
+    /// </summary>
     private readonly Dictionary<string, HashSet<string>> _guildOff = new();
+
+    /// <summary>At most this many custom tiers per guild (the server enforces it).</summary>
+    public const int MaxTiers = 3;
+
+    /// <summary>Each guild's custom tiers, by guild id.</summary>
+    private readonly Dictionary<string, List<GuildTier>> _tiers = new();
+
+    /// <summary>False until the server has sent a tier list: a server from before tiers never does.</summary>
+    public bool TiersKnown { get; private set; }
     private bool _askedForCatalogue;
 
     /// <summary>Set by the UI: true while the guild window or a guild chat channel is on screen.</summary>
@@ -260,7 +279,10 @@ internal sealed class GuildService
 
     // ---- Optional features (see Features) ----
 
-    /// <summary>False when the guild's owner switched this off. `key` is a feature id or one of its parts.</summary>
+    /// <summary>
+    /// False when this is off for me in the guild: its owner switched it off, or my tier lacks it.
+    /// `key` is a feature id or one of its parts.
+    /// </summary>
     public bool GuildAllows(string guildId, string key)
     {
         if (!_guildOff.TryGetValue(guildId, out HashSet<string>? off)) return true;
@@ -273,6 +295,63 @@ internal sealed class GuildService
 
     /// <summary>True when this feature runs for me in at least one of my guilds.</summary>
     public bool AnyFeatureOn(string feature) => Enabled && !Mine.IsOff(feature) && Guilds.Any(g => GuildAllows(g.Id, feature));
+
+    // ---- Custom tiers ----
+
+    private static readonly List<GuildTier> s_noTiers = new();
+
+    public IReadOnlyList<GuildTier> TiersOf(string guildId) => _tiers.GetValueOrDefault(guildId) ?? s_noTiers;
+
+    public GuildTier? Tier(string guildId, string tierId) =>
+        tierId.Length == 0 ? null : TiersOf(guildId).FirstOrDefault(t => t.Id == tierId);
+
+    /// <summary>The custom tier I am in, or null.</summary>
+    public GuildTier? MyTier(string guildId) => Tier(guildId, Find(guildId)?.Tier ?? "");
+
+    /// <summary>True when I am in a tier that may not use this feature.</summary>
+    public bool TierBlocks(string guildId, string feature) => MyTier(guildId)?.Off.Contains(feature) == true;
+
+    public void AddTier(string guildId, string name, Action<bool>? done = null) =>
+        Run("POST", $"/guilds/{guildId}/tiers", Json.Obj(w => w.WriteString("name", name)), "Tier added.", null, done);
+
+    public void RenameTier(string guildId, string tierId, string name) =>
+        Run("PATCH", $"/guilds/{guildId}/tiers/{tierId}", Json.Obj(w => w.WriteString("name", name)), "Tier renamed.");
+
+    /// <summary>Lets a tier use a guild feature, or not.</summary>
+    public void SetTierFeature(string guildId, GuildTier tier, Feature feature, bool on)
+    {
+        string body = Json.Obj(w =>
+        {
+            w.WriteStartObject("features");
+            w.WriteBoolean(feature.Id, on);
+            w.WriteEndObject();
+        });
+        // A refused switch redraws the page, so the box goes back to what the tier really has.
+        Run("PATCH", $"/guilds/{guildId}/tiers/{tier.Id}", body,
+            tier.Name + (on ? " can now use " : " can no longer use ") + feature.Name + ".", null,
+            ok => { if (!ok) Changed?.Invoke(); });
+    }
+
+    public void DeleteTier(string guildId, string tierId) =>
+        Run("DELETE", $"/guilds/{guildId}/tiers/{tierId}", null, "Tier deleted. Its members are plain members again.");
+
+    /// <summary>Puts a member in a tier; an empty id makes them a plain member again.</summary>
+    public void SetTier(string guildId, string playerId, string tierId) =>
+        Run("POST", $"/guilds/{guildId}/members/{playerId}/tier", Json.Obj(w => w.WriteString("tier", tierId)),
+            tierId.Length == 0 ? "They are a plain member again." : "Tier changed.", null,
+            ok => { if (!ok) Changed?.Invoke(); });
+
+    private void ReadTiers(string guildId, JsonElement guild)
+    {
+        if (!guild.TryGetProperty("tiers", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
+        {
+            _tiers.Remove(guildId);
+            return;
+        }
+        TiersKnown = true;
+        _tiers[guildId] = list.EnumerateArray().Select(t => new GuildTier(t.Str("id"), t.Str("name"),
+            t.Items("off").Where(k => k.ValueKind == JsonValueKind.String).Select(k => k.GetString() ?? "").ToHashSet())).ToList();
+    }
 
     /// <summary>Owner only: switches a feature, or one part of it, on or off for the whole guild.</summary>
     public void SetFeature(string guildId, string key, string name, bool on)
@@ -449,6 +528,7 @@ internal sealed class GuildService
             Invites.Clear();
             MyRequests.Clear();
             Members.Clear();
+            _tiers.Clear();
             Lines.Clear();
             _cursor = null;
             _signature = "";
@@ -663,8 +743,9 @@ internal sealed class GuildService
             Guilds.Clear();
             foreach (JsonElement g in result.Body.Items("guilds"))
             {
-                Guilds.Add(new GuildInfo(g.Str("id"), g.Str("name"), g.Str("description"), g.Str("ownerId"), g.Str("rank")));
+                Guilds.Add(new GuildInfo(g.Str("id"), g.Str("name"), g.Str("description"), g.Str("ownerId"), g.Str("rank"), g.Str("tier")));
                 ReadGuildOff(g.Str("id"), g, "featuresOff");
+                ReadTiers(g.Str("id"), g);
             }
             LoadCatalogue();
             MyRequests.Clear();
@@ -672,6 +753,7 @@ internal sealed class GuildService
             ReadInvites(result.Body);
 
             foreach (string gone in _guildOff.Keys.Where(id => Find(id) == null).ToList()) _guildOff.Remove(gone);
+            foreach (string gone in _tiers.Keys.Where(id => Find(id) == null).ToList()) _tiers.Remove(gone);
             foreach (string gone in Members.Keys.Where(id => Find(id) == null).ToList())
             {
                 Members.Remove(gone);
@@ -761,8 +843,9 @@ internal sealed class GuildService
                 string id = g.Str("id");
                 seen.Add(id);
                 GuildInfo? known = Find(id);
-                if (known == null || known.Rank != g.Str("rank") || known.Name != g.Str("name")) membershipChanged = true;
+                if (known == null || known.Rank != g.Str("rank") || known.Name != g.Str("name") || known.Tier != g.Str("tier")) membershipChanged = true;
                 ReadGuildOff(id, g, "off");
+                ReadTiers(id, g);
 
                 Members[id] = g.Items("members").Select(m =>
                 {
@@ -775,7 +858,7 @@ internal sealed class GuildService
                         action?.Str("area") ?? "", fight?.Long("hp") ?? 0, fight?.Long("maxHp") ?? 0,
                         fight?.Long("dps") ?? 0, fight?.Long("level") ?? 0, fight?.Long("interval") ?? 0, fight?.Long("hit") ?? 0,
                         fight?.Long("min") ?? 0, fight?.Long("max") ?? 0,
-                        m.Str("portrait"), m.Long("color"));
+                        m.Str("portrait"), m.Long("color"), m.Str("tier"));
                 }).ToList();
             }
             if (seen.Count != Guilds.Count) membershipChanged = true;
@@ -825,18 +908,19 @@ internal sealed class GuildService
         var sb = new StringBuilder();
         foreach (GuildInfo g in Guilds)
         {
-            sb.Append(g.Id).Append('|').Append(g.Name).Append('|').Append(g.Description).Append('|').Append(g.Rank).Append('|').Append(g.OwnerId).Append(';');
+            sb.Append(g.Id).Append('|').Append(g.Name).Append('|').Append(g.Description).Append('|').Append(g.Rank).Append('|').Append(g.Tier).Append('|').Append(g.OwnerId).Append(';');
             if (Members.TryGetValue(g.Id, out List<MemberInfo>? members))
             {
                 foreach (MemberInfo m in members)
                 {
                     bool online = ServerNow - m.LastSeen < OnlineWindowMs;
-                    sb.Append(m.Id).Append(m.Name).Append(m.Rank).Append(online).Append(m.Skill).Append(m.Level).Append(m.ActionTarget).Append(m.Portrait).Append(m.Color).Append(',');
+                    sb.Append(m.Id).Append(m.Name).Append(m.Rank).Append(online).Append(m.Skill).Append(m.Level).Append(m.ActionTarget).Append(m.Portrait).Append(m.Color).Append(m.Tier).Append(',');
                 }
             }
             if (JoinRequests.TryGetValue(g.Id, out List<PendingInfo>? requests)) sb.Append('R').AppendJoin(',', requests.Select(r => r.PlayerId + r.Name));
             if (SentInvites.TryGetValue(g.Id, out List<PendingInfo>? invites)) sb.Append('I').AppendJoin(',', invites.Select(r => r.PlayerId + r.Name));
             if (_guildOff.TryGetValue(g.Id, out HashSet<string>? off)) sb.Append('F').AppendJoin(',', off.OrderBy(k => k, StringComparer.Ordinal));
+            foreach (GuildTier t in TiersOf(g.Id)) sb.Append('T').Append(t.Id).Append(t.Name).Append('|').AppendJoin(',', t.Off.OrderBy(k => k, StringComparer.Ordinal));
             sb.Append('\n');
         }
         sb.Append("testers:").Append(Testers);

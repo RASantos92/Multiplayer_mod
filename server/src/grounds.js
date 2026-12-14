@@ -19,6 +19,7 @@
 // The server cannot see anyone's game: counts and donations are taken on trust, within sanity limits.
 import { HttpError } from './app.js';
 import { featureOff, partOff } from './features.js';
+import { tierBlocks, tierOffError } from './tiers.js';
 import { GROUPS, STEP, TIERS } from './groundsData.js';
 import { raidBonusOf } from './raidData.js';
 
@@ -216,7 +217,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
         rev: revOf(guild, t),
         unit: UNIT,
         members,
-        ...(featureOff(guild, 'grounds') ? { off: true } : {}),
+        ...(featureOff(guild, 'grounds') || tierBlocks(ctx.tier, 'grounds') ? { off: true } : {}),
         // What the owner switched off is left out, so a game from before the switches shows the rest.
         tiers: TIERS.map((tier) => ({
           id: tier.id,
@@ -246,6 +247,7 @@ export function createGrounds({ store, now, guildCtx, requireRank, limits = {} }
     async donate({ me, params, body }) {
       const ctx = await guildCtx(params.id, me);
       requireRank(ctx, 'owner', 'officer', 'member');
+      if (tierBlocks(ctx.tier, 'grounds')) throw tierOffError('grounds');
       const task = TASKS.get(body.task);
       if (!task || task.kind !== 'donate') throw bad('bad_task', 'That is not a task items can be donated to');
       const worth = WORTHS.get(task.group).get(body.item);

@@ -102,12 +102,12 @@ Errors always look like this, with a suitable HTTP status:
 
 | Status | Codes |
 | --- | --- |
-| 400 | `invalid_json`, `invalid_steam_id`, `invalid_key`, `invalid_name`, `invalid_guild_name`, `invalid_description`, `invalid_message`, `invalid_status`, `invalid_profile`, `invalid_cursor`, `invalid_rank`, `invalid_target`, `invalid_body`, `invalid_query`, `invalid_feature`, `nothing_to_update` |
+| 400 | `invalid_json`, `invalid_steam_id`, `invalid_key`, `invalid_name`, `invalid_guild_name`, `invalid_description`, `invalid_message`, `invalid_status`, `invalid_profile`, `invalid_cursor`, `invalid_rank`, `invalid_target`, `invalid_body`, `invalid_query`, `invalid_feature`, `invalid_tier`, `nothing_to_update` |
 | 401 | `unauthorized` (unknown Steam ID or wrong key; register, then retry) |
-| 403 | `not_member`, `forbidden`, `feature_off` |
-| 404 | `not_found`, `guild_not_found`, `player_not_found`, `member_not_found`, `request_not_found`, `invite_not_found` |
+| 403 | `not_member`, `forbidden`, `feature_off`, `tier_off` |
+| 404 | `not_found`, `guild_not_found`, `player_not_found`, `member_not_found`, `request_not_found`, `invite_not_found`, `tier_not_found` |
 | 405 | `method_not_allowed` |
-| 409 | `steam_id_claimed`, `name_taken`, `already_member`, `guild_limit`, `guild_full`, `too_many_pending`, `owner_cannot_leave`, `owns_guild`, `not_a_join_request`, `conflict` |
+| 409 | `steam_id_claimed`, `name_taken`, `already_member`, `guild_limit`, `guild_full`, `too_many_pending`, `owner_cannot_leave`, `owns_guild`, `not_a_join_request`, `tier_limit`, `tier_name_taken`, `conflict` |
 | 413 | `body_too_large` |
 | 426 | `upgrade_required` |
 | 429 | `rate_limited` |
@@ -223,6 +223,23 @@ Only what is off is stored, so a guild has everything on until its owner says ot
 
 A switch that changes moves the guild's `marketRev` or `groundsRev`, so open games reload. Games from before the switches ignore the new fields and see an empty marketplace or fewer locations.
 
+### Custom tiers (mod v0.12)
+
+A guild's owner and officers can make up to 3 tiers for its members and decide which guild features each tier may use. A tier is `{id, name, off: [feature ids]}`: `id` is 8 hex characters, `name` is 2 to 16 letters, digits, spaces, `-` and `_` (not Owner, Officer or Member, and unique in the guild whatever the capitals), and `off` lists the whole features (`grounds`, `market`, `partyXp`, `partyCombat`, `raids`) its members may not use. Only what is off is stored, so a new tier, and a feature added later, starts with everything allowed.
+
+| Method and path | Who | Body | Result |
+| --- | --- | --- | --- |
+| `POST /guilds/:id/tiers` | owner, officer | `{name, features?}` | `201 {tier, tiers}`. `features` is `{featureId: true or false}`, false meaning the tier may not use it. `409 tier_limit` at 3 tiers, `409 tier_name_taken`, `400 invalid_tier`. |
+| `PATCH /guilds/:id/tiers/:tierId` | owner, officer | `{name?, features?}` | `{tier, tiers}`. Only the features named change. `404 tier_not_found`. |
+| `DELETE /guilds/:id/tiers/:tierId` | owner, officer | | `{ok, tiers}`. Its members become plain members again. |
+| `POST /guilds/:id/members/:playerId/tier` | owner, officer | `{tier}` | `{ok, playerId, tier}`. `tier` is a tier id, or `""` for none. Only a plain member can be put in a tier: the owner and officers get `403 forbidden`, and promoting a member to officer takes them out of theirs. |
+
+A feature runs for a member when the guild has it on and their tier allows it:
+
+- `/me` and each guild in `/sync` carry `tiers: [{id, name, off}]` and `tier` (the id of the caller's own tier, or `""`), and their `featuresOff` / `off` list is the guild's switches **plus what the caller's tier lacks**. A game from before tiers therefore already treats those features as off. `GET /guilds/:id` sends `tiers` and `tier` to members, with `featuresOff` as the guild's own switches only.
+- Members in `/sync` and `GET /guilds/:id` carry `tier` when they are in one. Their `rank` stays `member`.
+- For a member whose tier lacks it: `market` and `raids` behave as when the guild has them off (`GET` answers with `off: true`, trading and raiding answer `403 tier_off`, and taking down a listing, withdrawing an offer, collecting claims and taking a stone out of the tablet keep working); `grounds` means `GET /guilds/:id/grounds` has `off: true`, donating answers `403 tier_off`, counts sent with `/sync` are not added to that guild, and its entry in `/sync` has no `bonuses`; the guild's entry in `/sync` has no `raid`. `partyXp` and `partyCombat` are applied by the member's own game.
+
 ### Guild Grounds (mod v0.7)
 
 Tasks at locations that a guild works through together. A task needs its listed amount once for every member the guild has right now. When every task at a location is done, every member gets its bonus for 30 days: the location is `active`, its progress is cleared and nothing more is counted for it. In the last 7 days it is `renew`: the bonus is still on and the tasks are open again from zero; finishing them adds 30 days to the end date. After the end date it is `open` again and keeps any renewal progress. A member leaving lowers the amounts, which can finish a location. Progress is in `groundsGuild`, what each member gave this round in `groundsGivers`, and the end dates and change counter on the guild document (`groundsDone`, `groundsRev`). (From mod v0.6.2 to v0.6.5 progress belonged to each player; a guild from that time starts with its members' progress added together, once.) The content (locations, tasks, accepted items, bonuses) is in `src/groundsData.js`; change numbers there and deploy. Never rename or reuse a task id that has been live.
@@ -317,8 +334,8 @@ Database `melvor2guilds` (or `MONGODB_DB`). Indexes are created on the first req
 | Collection | Fields | Indexes |
 | --- | --- | --- |
 | `players` | `_id` (Steam ID), `name`, `keyHash`, `createdAt`, `lastSeen`, `status {skill, level, at, action? {entity, target, area?, name}}`, `profile? {skills [{id, level}], gear [{slot, item, qty}], updatedAt}` | |
-| `guilds` | `name`, `nameLower`, `description`, `ownerId`, `createdAt`, `featuresOff?` (switch keys), `marketRev?`, `groundsRev?`, `groundsDone?`, `groundsPooled?` | unique `nameLower`; `ownerId` |
-| `members` | `guildId`, `playerId`, `rank`, `joinedAt` | unique `guildId + playerId`; `playerId` |
+| `guilds` | `name`, `nameLower`, `description`, `ownerId`, `createdAt`, `featuresOff?` (switch keys), `tiers?` (`[{id, name, nameLower, off}]`), `marketRev?`, `groundsRev?`, `groundsDone?`, `groundsPooled?` | unique `nameLower`; `ownerId` |
+| `members` | `guildId`, `playerId`, `rank`, `tier?` (a custom tier id, plain members only), `joinedAt` | unique `guildId + playerId`; `playerId` |
 | `requests` | `guildId`, `playerId`, `kind` (`request` or `invite`), `by`, `at` | unique `guildId + playerId`; `playerId + kind` |
 | `messages` | `guildId`, `playerId`, `name`, `body`, `at` | `guildId + at`; `playerId`; `at` expiring after 14 days |
 | `ratelimits` | `_id` (bucket, player, window), `n`, `expireAt` | `expireAt` expiring |

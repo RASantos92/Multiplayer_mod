@@ -377,7 +377,10 @@ internal sealed class RaidService
         _gold.Read(game);
         long gold = _gold.Total(game);
         int level = Math.Max(1, CombatAccess.Level(combat));
-        long dps = Math.Max((long)Math.Round(CombatAccess.Dps(combat)), _lastDps.GetValueOrDefault(game.CharacterName));
+        // What the gear worn right now can do, not what the last fight happened to show. Only when the game's
+        // hit figures cannot be read does it fall back to the damage measured in the last fight.
+        long dps = (long)Math.Round(CombatAccess.GearDps(combat));
+        if (dps <= 0) dps = Math.Max((long)Math.Round(CombatAccess.Dps(combat)), _lastDps.GetValueOrDefault(game.CharacterName));
         int maxHp = Math.Max(1, combat.Player.Health.Max);
         int skillLevel = SkillLevel(game, stone.Skill);
         body = Json.Obj(w =>

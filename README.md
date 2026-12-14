@@ -77,7 +77,24 @@ Click a guild mate's fight in the Members tab to fight the same enemy or dungeon
 | Guild chat, see who is online, view profiles, train together | Yes | Yes | Yes |
 | Invite people, approve join requests | | Yes | Yes |
 | Kick | | Members | Anyone |
+| Make tiers, put members in them, choose what each tier can use | | Yes | Yes |
 | Promote and demote, rename, hand over ownership, disband | | | Yes |
+
+**Tiers**
+
+The owner and officers can make up to 3 tiers of their own for members, for example Recruit, Veteran or Trader, and choose which guild features each tier can use.
+
+1. Open the **Owner** tab (officers: **Manage**) and click **Tiers**. Type a name (2 to 16 letters, numbers, spaces, - and _) and click **Add tier**.
+2. Untick what the tier may not use: Guild Grounds, Marketplace, Train together, Fight together, Guild Raids. A new tier starts with everything ticked.
+3. Click **People** on the same tab and, in the **Members** list, pick the tier in the box beside a member's name. **Member** means no tier.
+
+- A member in a tier is shown with the tier's name where it would say Member. They can see their tier and what it leaves out on the Members tab.
+- A feature the tier leaves out is off for that member in that guild only: its tab is hidden, they get none of its bonuses and add nothing to it. Their other guilds are not affected.
+- Members in no tier, officers and the owner can use everything the guild has switched on. A feature the owner switched off for the whole guild stays off for everyone, whatever a tier says.
+- Officers and the owner cannot be put in a tier. Promoting a member to officer takes them out of theirs.
+- Deleting a tier makes its members plain members again.
+- Losing the Marketplace or Guild Raids through a tier works like switching them off for yourself: listings you made stay up and can still be taken down, anything on its way to you still arrives, and your Raid Stones stay yours and can still be taken out of the Guild Tablet.
+- Needs version 0.12.0 or newer to manage tiers. Members on older versions still have the tier's limits applied.
 
 **Good to know**
 
@@ -201,7 +218,7 @@ The mod tells you what happens in your guilds, using the game's own notification
 
 - In the Guild window, click **My look** (bottom left). Pick one of the game's characters as your portrait and a colour for your name. It changes as soon as you pick, and applies in all your guilds.
 - Guild mates see your portrait in the member list, in your profile, on your box when you fight together, and on notifications about you. Your name gets its colour in the member list and in guild chat.
-- The list shows every character portrait in the game, including characters you may not have met in the story yet.
+- The list shows every character portrait in the game, including characters you may not have met in the story yet, followed by 16 festive portraits that come with the mod. Guild mates on an older version of the mod see you without a portrait if you pick one of those.
 - If you would rather not see other people's portraits and colours, untick **Member portraits and name colours** under **My features**. Others still see yours.
 
 **Tester chat (optional)**
@@ -219,7 +236,8 @@ If you want to talk about the mod with other players or report a bug, click **Jo
 Guild Grounds, the Marketplace, Guild Raids, the bonus XP for training together and the shared damage for fighting together are all optional.
 
 - **For yourself:** click **My features** at the bottom left of the Guild window and untick what you do not want. A feature you switch off is hidden and stops touching your game: with Guild Grounds off you get no bonuses and nothing you do is counted. It is saved on this PC, your guild mates are not affected, and you can switch it back on at any time.
-- **For a whole guild (owner only):** open the **Owner** tab and scroll to **Features**. Untick a feature and it is off for every member. Under Guild Grounds you can also switch off single locations.
+- **For a whole guild (owner only):** open the **Owner** tab and click **Features**. Untick a feature and it is off for every member. Under Guild Grounds you can also switch off single locations.
+- **For some members only (owner and officers):** make a tier that leaves the feature out and put those members in it. See **Tiers** above.
 - Switching Guild Grounds or a location off pauses it: progress is kept and a finished place's bonus comes back when it is switched on again, but its 30 days keep running.
 - Switching the Marketplace off for a guild sends every listed item back to its seller.
 - With the Marketplace off for yourself, listings you already made stay up until you switch it back on and take them down. Anything on its way to you still arrives.

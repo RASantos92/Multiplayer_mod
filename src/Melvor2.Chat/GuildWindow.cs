@@ -15,13 +15,17 @@ namespace Melvor2.Chat;
 /// <summary>
 /// The Guild window: a full-screen dimmed backdrop with a framed window in the middle, styled after the game's
 /// Mastery Guild window. Left: your guilds, invites and actions. Right: the selected guild with a Members tab
-/// (everyone), a Manage tab (owner and officers) and a Marketplace tab (GuildWindow.Market.cs), or the
+/// (everyone), a Manage tab (owner and officers, including the guild's custom tiers) and a Marketplace tab (GuildWindow.Market.cs), or the
 /// create / find screens.
 /// Lists are rebuilt from GuildService state whenever it changes.
 /// </summary>
 internal sealed partial class GuildWindow
 {
     private enum Mode { Empty, Guild, Create, Find, Profile, Options, Look }
+
+    /// <summary>The pages of the Manage tab. Settings and Features are the owner's alone.</summary>
+    private enum ManagePage { People, Tiers, Settings, Features }
+    private ManagePage _managePage;
 
     private readonly GameView _gameView;
     private readonly GuildService _service;
@@ -48,6 +52,10 @@ internal sealed partial class GuildWindow
     private string _createDescription = "";
     private string _query = "";
     private string _settingsName = "";
+
+    /// <summary>Manage tab: the name typed for a new tier, and names being edited, by tier id.</summary>
+    private string _newTier = "";
+    private readonly Dictionary<string, string> _tierNames = new();
     private string _settingsDescription = "";
     private List<SearchHit>? _hits;
 
@@ -279,10 +287,13 @@ internal sealed partial class GuildWindow
         {
             _guildId = guildId;
             _manage = false;
+            _managePage = ManagePage.People;
             _marketOffAsk = false;
             _tabletStone = null;
             GuildInfo? guild = _service.Find(guildId);
             _settingsName = guild?.Name ?? "";
+            _newTier = "";
+            _tierNames.Clear();
             _settingsDescription = guild?.Description ?? "";
         }
         RefreshDetail();
@@ -345,7 +356,7 @@ internal sealed partial class GuildWindow
         foreach (GuildInfo guild in _service.Guilds)
         {
             string id = guild.Id;
-            Button button = Action(guild.Name + "  (" + RankName(guild.Rank) + ")", "TexturedButton8x", () => Select(id));
+            Button button = Action(guild.Name + "  (" + RankLabel(guild.Id, guild.Rank, guild.Tier) + ")", "TexturedButton8x", () => Select(id));
             button.ToggleMode = true;
             button.ButtonPressed = _mode == Mode.Guild && _guildId == id;
             button.ClipText = true;
@@ -462,6 +473,13 @@ internal sealed partial class GuildWindow
         _page.AddChild(Heading(guild.Name));
         if (guild.Description.Length > 0) _page.AddChild(Text(guild.Description));
         AddBonusLine();
+        if (_service.MyTier(guild.Id) is GuildTier mine)
+        {
+            List<string> lacks = Features.GuildWide.Where(f => mine.Off.Contains(f.Id)).Select(f => f.Name).ToList();
+            _page.AddChild(Hint("Your tier in this guild is " + mine.Name + (lacks.Count == 0
+                ? ". It can use everything the guild has switched on."
+                : ". It does not include: " + string.Join(", ", lacks) + ". The owner and officers decide what each tier can use.")));
+        }
 
         List<MemberInfo> members = MembersOf(guild);
         int online = members.Count(IsOnline);
@@ -478,8 +496,8 @@ internal sealed partial class GuildWindow
             name.ClipText = true;
             name.TooltipText = "View profile";
             Looks.Tint(name, Looks.ColorOf(_service, member));
-            Label rank = Text(RankName(member.Rank));
-            rank.CustomMinimumSize = new Vector2(80, 0);
+            Label rank = Text(RankLabel(guild.Id, member.Rank, member.Tier));
+            rank.CustomMinimumSize = new Vector2(110, 0);
             _page.AddChild(Row(dot, PortraitOf(member, 32), name, rank, Grow(ActivityControl(member, isOnline))));
         }
 
@@ -504,9 +522,50 @@ internal sealed partial class GuildWindow
             return;
         }
         bool owner = guild.Rank == "owner";
+        List<PendingInfo> requests = _service.JoinRequests.GetValueOrDefault(id) ?? new List<PendingInfo>();
+
+        // One page at a time, so nothing is a long scroll away.
+        var pages = new List<(ManagePage Page, string Name)>
+        {
+            (ManagePage.People, requests.Count > 0 ? "People (" + requests.Count + ")" : "People"),
+            (ManagePage.Tiers, "Tiers"),
+        };
+        if (owner)
+        {
+            pages.Add((ManagePage.Settings, "Settings"));
+            pages.Add((ManagePage.Features, "Features"));
+        }
+        if (pages.All(p => p.Page != _managePage)) _managePage = ManagePage.People;
+        var bar = new HBoxContainer();
+        bar.AddThemeConstantOverride("separation", 6);
+        foreach ((ManagePage page, string label) in pages)
+        {
+            ManagePage target = page;
+            Button button = Action(label, _managePage == page ? "TexturedActionButtonGreen8x" : "TexturedButton8x", () =>
+            {
+                _managePage = target;
+                RebuildMarket();
+            });
+            button.CustomMinimumSize = new Vector2(130, 36);
+            bar.AddChild(button);
+        }
+        _page.AddChild(bar);
+        _page.AddChild(new HSeparator());
+
+        switch (_managePage)
+        {
+            case ManagePage.Tiers:
+                BuildTiers(guild);
+                return;
+            case ManagePage.Settings:
+                BuildGuildSettings(guild);
+                return;
+            case ManagePage.Features:
+                BuildGuildFeatures(guild);
+                return;
+        }
 
         _page.AddChild(Heading("Join requests"));
-        List<PendingInfo> requests = _service.JoinRequests.GetValueOrDefault(id) ?? new List<PendingInfo>();
         if (requests.Count == 0) _page.AddChild(Text("No requests."));
         foreach (PendingInfo request in requests)
         {
@@ -540,13 +599,15 @@ internal sealed partial class GuildWindow
         }
 
         _page.AddChild(Heading("Members"));
+        IReadOnlyList<GuildTier> tiers = _service.TiersOf(id);
         foreach (MemberInfo member in MembersOf(guild))
         {
             string player = member.Id;
-            Label who = Text(member.Name + "  -  " + RankName(member.Rank));
+            Label who = Text(member.Name + "  -  " + RankLabel(id, member.Rank, member.Tier));
             Looks.Tint(who, Looks.ColorOf(_service, member));
             var row = new List<Control> { Grow(who) };
             bool self = player == _service.SteamId;
+            if (!self && member.Rank == "member" && tiers.Count > 0) row.Add(TierPicker(id, member, tiers));
             if (!self && owner)
             {
                 row.Add(member.Rank == "officer"
@@ -561,8 +622,12 @@ internal sealed partial class GuildWindow
             _page.AddChild(Row(row.ToArray()));
         }
 
-        if (!owner) return;
+    }
 
+    /// <summary>Owner only: the guild's name and description, and disbanding it.</summary>
+    private void BuildGuildSettings(GuildInfo guild)
+    {
+        string id = guild.Id;
         _page.AddChild(Heading("Guild settings"));
         LineEdit name = Input(_settingsName, "Guild name", 24, text => _settingsName = text);
         LineEdit description = Input(_settingsDescription, "Description", 200, text => _settingsDescription = text);
@@ -571,15 +636,107 @@ internal sealed partial class GuildWindow
         _page.AddChild(Row(
             Action("Save", "TexturedActionButtonGreen8x", () => _service.Update(id, _settingsName.Trim(), _settingsDescription.Trim())),
             Confirm("Disband guild", "TexturedButtonCancel8x", () => _service.Disband(id))));
+    }
 
-        BuildGuildFeatures(guild);
+    /// <summary>The box beside a member on the Manage tab that puts them in a tier, or back to plain member.</summary>
+    private OptionButton TierPicker(string guildId, MemberInfo member, IReadOnlyList<GuildTier> tiers)
+    {
+        var picker = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(150, 36),
+            FocusMode = Control.FocusModeEnum.None,
+            AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+            TooltipText = "The tier this member is in. \"Member\" is no tier: everything the guild has switched on.",
+        };
+        picker.AddItem("Member");
+        foreach (GuildTier tier in tiers) picker.AddItem(tier.Name);
+        int current = 0;
+        for (int i = 0; i < tiers.Count; i++) if (tiers[i].Id == member.Tier) current = i + 1;
+        picker.Selected = current;
+        string player = member.Id;
+        picker.ItemSelected += index =>
+        {
+            string tierId = index >= 1 && index <= tiers.Count ? tiers[(int)index - 1].Id : "";
+            if (tierId != member.Tier) _service.SetTier(guildId, player, tierId);
+        };
+        return picker;
+    }
+
+    /// <summary>Owner and officers: the guild's custom tiers and what each may use (see GuildTier).</summary>
+    private void BuildTiers(GuildInfo guild)
+    {
+        string id = guild.Id;
+        _page.AddChild(Heading("Tiers"));
+        if (!_service.TiersKnown)
+        {
+            _page.AddChild(Text("The guild server does not have tiers yet."));
+            return;
+        }
+        IReadOnlyList<GuildTier> tiers = _service.TiersOf(id);
+        _page.AddChild(Text("Make up to " + GuildService.MaxTiers + " tiers for your members, such as Recruit or Veteran, and untick what "
+            + "a tier may not use. Put a member in a tier with the box beside their name on the People page. Members in no tier, "
+            + "officers and the owner can use everything the guild has switched on."));
+
+        List<MemberInfo> members = _service.Members.GetValueOrDefault(id) ?? new List<MemberInfo>();
+        foreach (GuildTier tier in tiers)
+        {
+            GuildTier shown = tier;
+            int count = members.Count(m => m.Rank == "member" && m.Tier == shown.Id);
+            LineEdit name = Input(_tierNames.GetValueOrDefault(tier.Id) ?? tier.Name, "Tier name", 16, text => _tierNames[shown.Id] = text);
+            _page.AddChild(Row(Grow(name),
+                Action("Rename", "TexturedButton8x", () =>
+                {
+                    string wanted = (_tierNames.GetValueOrDefault(shown.Id) ?? shown.Name).Trim();
+                    name.ReleaseFocus();
+                    if (wanted.Length > 0 && wanted != shown.Name) _service.RenameTier(id, shown.Id, wanted);
+                }),
+                Confirm("Delete tier", "TexturedButtonCancel8x", () =>
+                {
+                    _tierNames.Remove(shown.Id);
+                    name.ReleaseFocus();
+                    _service.DeleteTier(id, shown.Id);
+                })));
+            _page.AddChild(Hint(count == 0 ? "Nobody is in this tier." : count == 1 ? "1 member is in this tier." : count + " members are in this tier."));
+
+            var grid = new GridContainer { Columns = 3 };
+            grid.AddThemeConstantOverride("h_separation", 12);
+            foreach (Feature feature in Features.GuildWide)
+            {
+                Feature f = feature;
+                bool guildHas = _service.GuildAllows(id, f.Id);
+                CheckBox box = Check(f.Name + (guildHas ? "" : " (off for the guild)"), !tier.Off.Contains(f.Id),
+                    value => _service.SetTierFeature(id, shown, f, value));
+                box.CustomMinimumSize = new Vector2(190, 28);
+                box.TooltipText = guildHas
+                    ? "Unticked: members in this tier cannot use " + f.Name + " in this guild."
+                    : f.Name + " is switched off for the whole guild, so nobody can use it whatever is ticked here.";
+                grid.AddChild(box);
+            }
+            _page.AddChild(grid);
+            _page.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6) });
+        }
+
+        if (tiers.Count >= GuildService.MaxTiers)
+        {
+            _page.AddChild(Hint("This guild has all " + GuildService.MaxTiers + " tiers. Delete one to make another."));
+            return;
+        }
+        LineEdit fresh = Input(_newTier, "New tier name (2 to 16 letters, numbers, spaces, - and _)", 16, text => _newTier = text);
+        void Add()
+        {
+            string wanted = _newTier.Trim();
+            fresh.ReleaseFocus();
+            if (wanted.Length == 0) return;
+            _service.AddTier(id, wanted, ok => { if (ok) _newTier = ""; });
+        }
+        fresh.TextSubmitted += _ => Add();
+        _page.AddChild(Row(Grow(fresh), Action("Add tier", "TexturedActionButtonGreen8x", Add)));
     }
 
     /// <summary>Owner only: the parts of the mod this guild uses (see Features).</summary>
     private void BuildGuildFeatures(GuildInfo guild)
     {
         string id = guild.Id;
-        _page.AddChild(new HSeparator());
         _page.AddChild(Heading("Features"));
         if (_service.Catalogue.Count == 0)
         {
@@ -657,8 +814,10 @@ internal sealed partial class GuildWindow
                 RebuildMarket();
             }));
             _page.AddChild(Hint(feature.Hint));
-            List<string> closed = _service.Guilds.Where(g => !_service.GuildAllows(g.Id, id)).Select(g => g.Name).ToList();
+            List<string> tiered = _service.Guilds.Where(g => _service.TierBlocks(g.Id, id)).Select(g => g.Name).ToList();
+            List<string> closed = _service.Guilds.Where(g => !_service.GuildAllows(g.Id, id) && !_service.TierBlocks(g.Id, id)).Select(g => g.Name).ToList();
             if (closed.Count > 0) _page.AddChild(Hint("Switched off by the owner in: " + string.Join(", ", closed) + "."));
+            if (tiered.Count > 0) _page.AddChild(Hint("Not included in your tier in: " + string.Join(", ", tiered) + "."));
         }
     }
 
@@ -702,13 +861,26 @@ internal sealed partial class GuildWindow
         {
             string id = hit.Id;
             Control action;
-            if (_service.Find(id) != null) action = Text("Member");
-            else if (_service.MyRequests.Any(r => r.GuildId == id)) action = Text("Requested");
+            // Not Text(): a wrapping label beside one that grows gets no width, wraps letter by letter and
+            // makes the row several lines tall.
+            if (_service.Find(id) != null) action = Short("Member");
+            else if (_service.MyRequests.Any(r => r.GuildId == id)) action = Short("Requested");
             else action = Action("Ask to join", "TexturedButton8x", () => _service.RequestJoin(id));
 
-            string line = hit.Name + "  (" + hit.MemberCount + (hit.MemberCount == 1 ? " member)" : " members)");
-            if (hit.Description.Length > 0) line += "\n" + hit.Description;
-            _page.AddChild(Row(Grow(Text(line)), action));
+            // Each guild in its own box, so one guild's description does not run into the next guild's name.
+            var words = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            words.AddThemeConstantOverride("separation", 2);
+            words.AddChild(Text(hit.Name + "  (" + hit.MemberCount + (hit.MemberCount == 1 ? " member)" : " members)")));
+            if (hit.Description.Length > 0) words.AddChild(Hint(hit.Description));
+            action.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+
+            var box = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            StyleBoxFlat frame = Round(new Color(0.1f, 0.09f, 0.07f, 0.9f), new Color(0.4f, 0.35f, 0.27f), 6, 2);
+            frame.ContentMarginLeft = frame.ContentMarginRight = 10;
+            frame.ContentMarginTop = frame.ContentMarginBottom = 8;
+            box.AddThemeStyleboxOverride("panel", frame);
+            box.AddChild(Row(words, action));
+            _page.AddChild(box);
         }
     }
 
@@ -809,7 +981,7 @@ internal sealed partial class GuildWindow
         bool online = IsOnline(member);
 
         _page.AddChild(Row(Action("< Back", "TexturedButton8x", () => { _mode = Mode.Guild; RebuildPage(); }),
-            Grow(Heading(member.Name + "  -  " + RankName(member.Rank) + " of " + guild.Name))));
+            Grow(Heading(member.Name + "  -  " + RankLabel(guild.Id, member.Rank, member.Tier) + " of " + guild.Name))));
         if (Looks.PortraitOf(_service, member) is Texture2D portrait)
         {
             Label who = Text(member.Name);
@@ -925,7 +1097,15 @@ internal sealed partial class GuildWindow
     private List<MemberInfo> MembersOf(GuildInfo guild)
     {
         List<MemberInfo> members = _service.Members.GetValueOrDefault(guild.Id) ?? new List<MemberInfo>();
+        // Owner, officers, then each custom tier in the order it was made, then plain members.
+        IReadOnlyList<GuildTier> tiers = _service.TiersOf(guild.Id);
+        int TierOrder(MemberInfo m)
+        {
+            for (int i = 0; i < tiers.Count; i++) if (tiers[i].Id == m.Tier) return i;
+            return tiers.Count;
+        }
         return members.OrderBy(m => m.Rank switch { "owner" => 0, "officer" => 1, _ => 2 })
+            .ThenBy(m => m.Rank == "member" ? TierOrder(m) : 0)
             .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -941,6 +1121,10 @@ internal sealed partial class GuildWindow
         if (ago.TotalHours < 48) return "Last seen " + (int)ago.TotalHours + " h ago";
         return "Last seen " + (int)ago.TotalDays + " days ago";
     }
+
+    /// <summary>What to call a member: their custom tier's name if they are in one, otherwise their rank.</summary>
+    private string RankLabel(string guildId, string rank, string tier) =>
+        rank == "member" && _service.Tier(guildId, tier) is GuildTier t ? t.Name : RankName(rank);
 
     private static string RankName(string rank) => rank switch
     {

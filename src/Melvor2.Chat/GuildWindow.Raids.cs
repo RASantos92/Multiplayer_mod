@@ -31,6 +31,7 @@ internal sealed partial class GuildWindow
     private RaidPage _raidPage;
     private string? _recipeSkill;
     private string? _tabletStone;
+    private string? _myStone;
     private double _sinceRaids;
 
     private void OpenRaidsTab()
@@ -175,6 +176,127 @@ internal sealed partial class GuildWindow
         return recipe == null ? null : BankAccess.FindItem(game, recipe.Gem)?.Icon;
     }
 
+    /// <summary>The colour of the gem a stone is made of: the ring every picture of that stone gets.</summary>
+    private static Color GemColor(string gemId)
+    {
+        string gem = LocalId(gemId);
+        if (gem.Contains("Topaz")) return new Color(1f, 0.72f, 0.2f);
+        if (gem.Contains("Sapphire")) return new Color(0.3f, 0.55f, 1f);
+        if (gem.Contains("Ruby")) return new Color(0.95f, 0.25f, 0.3f);
+        if (gem.Contains("Emerald")) return new Color(0.25f, 0.85f, 0.45f);
+        if (gem.Contains("Diamond")) return new Color(0.8f, 0.95f, 1f);
+        if (gem.Contains("Jade")) return new Color(0.35f, 0.8f, 0.7f);
+        return new Color(0.6f, 0.55f, 0.45f);
+    }
+
+    private static Color StoneColor(RaidView view, string skill)
+    {
+        RaidRecipe? recipe = view.Recipes.FirstOrDefault(r => r.Skill == skill);
+        return GemColor(recipe?.Gem ?? "");
+    }
+
+    /// <summary>What goes inside a stone's ring: its skill's icon, or its gem where the skill has none.</summary>
+    private static Texture2D? StoneFace(Game game, RaidView view, string skill) => StoneArt(skill) ?? Icons.Skill(skill) ?? StoneIcon(game, view, skill);
+
+    /// <summary>The stone's own picture, built into the mod (Assets\stone_Skill.png), or null when there is none.</summary>
+    private static Texture2D? StoneArt(string skill) =>
+        skill.Length > 0 && skill.All(char.IsLetterOrDigit) ? Icons.Art("stone_" + skill + ".png") : null;
+
+    /// <summary>
+    /// A stone with its own picture already shows its gem and ore; what it lacks is its skill. This puts the
+    /// skill's icon on a small dark disc in the bottom right corner of a picture of the given size.
+    /// </summary>
+    private static void AddSkillCorner(Control on, string skill, int size)
+    {
+        if (StoneArt(skill) == null || Icons.Skill(skill) is not Texture2D icon || size < 24) return;
+        int corner = Math.Max(14, size * 4 / 9);
+        var disc = new Panel { Size = new Vector2(corner, corner), Position = new Vector2(size - corner, size - corner), MouseFilter = Control.MouseFilterEnum.Ignore };
+        disc.AddThemeStyleboxOverride("panel", Round(new Color(0.08f, 0.07f, 0.06f, 0.92f), new Color(0, 0, 0, 0.9f), corner / 2, 1));
+        disc.AddChild(new TextureRect
+        {
+            Texture = icon,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            Position = new Vector2(2, 2),
+            Size = new Vector2(corner - 4, corner - 4),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        });
+        on.AddChild(disc);
+    }
+
+    /// <summary>
+    /// The frame of a stone that can be clicked. With its own picture: a dark hollow that the stone sits in,
+    /// ringed in white when picked. Without: the gem-coloured disc.
+    /// </summary>
+    private static StyleBoxFlat SlotLook(RaidView view, string skill, int size, bool picked)
+    {
+        StyleBoxFlat look;
+        if (StoneArt(skill) != null)
+        {
+            look = Round(new Color(0, 0, 0, 0.35f), picked ? Colors.White : new Color(0, 0, 0, 0), size / 2, picked ? 3 : 1);
+            look.ContentMarginLeft = look.ContentMarginTop = look.ContentMarginRight = look.ContentMarginBottom = 3;
+        }
+        else
+        {
+            look = StoneLook(StoneColor(view, skill), size, picked ? 4 : 3);
+            if (picked) look.BorderColor = Colors.White;
+        }
+        return look;
+    }
+
+    /// <summary>The look of a stone: a dark round disc tinted with its gem's colour, ringed in that colour.</summary>
+    private static StyleBoxFlat StoneLook(Color gem, int size, int ring)
+    {
+        StyleBoxFlat look = Round(gem.Darkened(0.78f), gem, size / 2, ring);
+        int margin = ring + Math.Max(2, size / 9);
+        look.ContentMarginLeft = look.ContentMarginTop = look.ContentMarginRight = look.ContentMarginBottom = margin;
+        return look;
+    }
+
+    /// <summary>
+    /// A Raid Stone as a picture: a round stone ringed in the colour of its gem, with its skill's icon on it.
+    /// The gem's colour tells the six gems apart, the icon the stones made of the same gem.
+    /// </summary>
+    private static Control StoneBadge(Game game, RaidView view, string skill, int size)
+    {
+        if (StoneArt(skill) is Texture2D art)
+        {
+            var picture = new Control
+            {
+                CustomMinimumSize = new Vector2(size, size),
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            picture.AddChild(new TextureRect
+            {
+                Texture = art,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                Size = new Vector2(size, size),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            });
+            AddSkillCorner(picture, skill, size);
+            return picture;
+        }
+        var badge = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(size, size),
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        badge.AddThemeStyleboxOverride("panel", StoneLook(StoneColor(view, skill), size, size >= 36 ? 3 : 2));
+        badge.AddChild(new TextureRect
+        {
+            Texture = StoneFace(game, view, skill),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        });
+        return badge;
+    }
+
     private static string TimeLeft(long ms)
     {
         if (ms <= 0) return "now";
@@ -223,6 +345,7 @@ internal sealed partial class GuildWindow
             "A stone is made from one kind of gem and the same number of one kind of ore. The pair decides the stone's skill. There is a stone for every skill, "
                 + "one for Combat (all combat skills) and one for passive activities (Farming and Ranching). The table at the bottom of this page lists them all.",
             "Rarer gems need fewer. Creating a stone takes the gems and ore out of your bank for good.",
+            "Every stone has its own picture: the rock is its ore, the jewel and the glowing cracks are its gem, and the small icon in the corner is its skill.",
             "Your guild unlocks raids the moment any member creates its first stone.",
             "Every loadout has its own Raid Stone slot. Equip puts a stone into the slot of the loadout you are wearing now; switch loadout and the slot "
                 + "of that loadout applies. The slot is on the Raid Stones page, not on the game's equipment screen: a stone is not a game item.",
@@ -319,7 +442,9 @@ internal sealed partial class GuildWindow
 
         InfoSection("Fair play",
             "The guild server cannot see anyone's game, so it limits what it accepts instead.",
-            "Your damage is capped by the damage per second you came into the raid with. Before raiding, fight something for a moment so the mod knows your real damage.",
+            "Your damage in a raid is capped by what your equipment can do. When you enter, the mod works it out from the loadout you are wearing: your smallest "
+                + "and largest hit and your attack speed, the same figures as on the game's stats panel. You do not need to fight anything first.",
+            "It is worked out once, when you open or join. Put on the gear you will raid in before you enter; changing it afterwards does not raise your cap.",
             "A boss that falls faster than the party possibly could is not counted: nobody is rewarded and the level stays open for you.",
             "Gold earned can never go down and may only grow so fast from one raid to the next.",
             "Numbers that are turned down are recorded for the person who runs the server. Nobody is banned automatically.");
@@ -342,7 +467,7 @@ internal sealed partial class GuildWindow
         {
             Item? gem = BankAccess.FindItem(game, recipe.Gem);
             Item? ore = BankAccess.FindItem(game, recipe.Ore);
-            table.AddChild(Row(IconRect(Icons.Skill(recipe.Skill), 20), InfoCell(recipe.Name, false)));
+            table.AddChild(Row(StoneBadge(game, view, recipe.Skill, 26), InfoCell(recipe.Name, false)));
             table.AddChild(Row(IconRect(gem?.Icon, 20), InfoCell(gem == null ? LocalId(recipe.Gem) : BankAccess.Name(gem), false)));
             table.AddChild(Row(IconRect(ore?.Icon, 20), InfoCell(ore == null ? LocalId(recipe.Ore) : BankAccess.Name(ore), false)));
             table.AddChild(InfoCell(recipe.Qty.ToString("N0"), false));
@@ -402,7 +527,7 @@ internal sealed partial class GuildWindow
             ? "No Raid Stone in this loadout" + (loadout.Length > 0 ? " (" + loadout + ")" : "") + ". You need one to raid: equip or create one under Raid Stones."
             : "Raid Stone in this loadout" + (loadout.Length > 0 ? " (" + loadout + ")" : "") + ": " + StoneName(view, stone.Skill) + ". " + StoneBonuses(view, stone));
         slot.Modulate = stone == null ? s_red : s_green;
-        _page.AddChild(Row(IconRect(stone == null ? null : StoneIcon(game, view, stone.Skill), 28), Grow(slot)));
+        _page.AddChild(Row(stone == null ? IconRect(null, 34) : StoneBadge(game, view, stone.Skill, 34), Grow(slot)));
 
         long lifetime = raid.LifetimeGold(game);
         long goldBonus = view.GoldBonus + view.Bonuses.GetValueOrDefault("raidReward");
@@ -515,6 +640,10 @@ internal sealed partial class GuildWindow
             + "the loadout you are wearing, to enter a raid. Clearing raid level 4 with it gives the stone a bonus for you (once), and level 5 a bonus "
             + "for the whole guild (once) that counts while the stone sits in the Guild Tablet."));
 
+        BuildMyStones(game, guild, raid, view);
+        _page.AddChild(new HSeparator());
+        _page.AddChild(Heading("Create a Raid Stone"));
+
         RaidRecipe? chosen = view.Recipes.FirstOrDefault(r => r.Skill == _recipeSkill) ?? view.Recipes.FirstOrDefault();
         var list = new VBoxContainer { CustomMinimumSize = new Vector2(220, 0) };
         list.AddThemeConstantOverride("separation", 2);
@@ -525,16 +654,16 @@ internal sealed partial class GuildWindow
             {
                 _recipeSkill = skill;
                 RebuildMarket();
+                // The costs and the Create button are at the top; picked from far down the list they would be out of sight.
+                if (_page.GetParent() is ScrollContainer scroll) scroll.ScrollVertical = 0;
             });
-            pick.Icon = Icons.Skill(recipe.Skill) ?? StoneIcon(game, view, recipe.Skill);
-            pick.ExpandIcon = true;
-            pick.AddThemeConstantOverride("icon_max_width", 22);
+            pick.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             pick.Alignment = HorizontalAlignment.Left;
             pick.ClipText = true;
             pick.CustomMinimumSize = new Vector2(0, 28);
             pick.AddThemeFontSizeOverride("font_size", 14);
             if (RaidService.WhyNotCraftable(game, recipe) != null) pick.Modulate = new Color(1, 1, 1, 0.7f);
-            list.AddChild(pick);
+            list.AddChild(Row(StoneBadge(game, view, recipe.Skill, 28), pick));
         }
 
         var detail = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -556,7 +685,7 @@ internal sealed partial class GuildWindow
         Label title = Short(recipe.Name + " Raid Stone");
         title.AddThemeFontSizeOverride("font_size", 18);
         title.Modulate = new Color(0.95f, 0.8f, 0.4f);
-        detail.AddChild(Row(IconRect(gem?.Icon, 36), title));
+        detail.AddChild(Row(StoneBadge(game, view, recipe.Skill, 44), title));
 
         string covers = recipe.Skills.Count > 1 ? string.Join(", ", recipe.Skills) : recipe.Name;
         detail.AddChild(Text("Level 4 bonus: " + view.PlayerBonus + "% " + (recipe.Interval ? "XP or shorter interval" : "XP") + " in " + covers
@@ -584,48 +713,108 @@ internal sealed partial class GuildWindow
         create.TooltipText = blocked ?? "";
         detail.AddChild(create);
         if (!view.Unlocked) detail.AddChild(Hint("This guild's first stone unlocks raids for everyone in it."));
+    }
 
-        detail.AddChild(new HSeparator());
+    private static string StoneWhere(RaidStone stone, GuildInfo guild, bool worn) =>
+        stone.InTablet ? (stone.Tablet == guild.Id ? "In this guild's tablet" : "In another guild's tablet") : worn ? "Equipped in this loadout" : "Carried";
+
+    /// <summary>
+    /// My stones, shown like items in the bank: one round picture each, the details on hover, the actions for
+    /// the one clicked. A green dot marks the stone equipped in this loadout; a stone in a tablet is faded.
+    /// </summary>
+    private void BuildMyStones(Game game, GuildInfo guild, RaidService raid, RaidView view)
+    {
         string loadout = RaidService.LoadoutName(game);
-        detail.AddChild(Heading("Your Raid Stones" + (loadout.Length > 0 ? "   (loadout: " + loadout + ")" : "")));
-        if (view.Stones.Count == 0) detail.AddChild(Text("You have none yet."));
+        _page.AddChild(Heading("Your Raid Stones" + (loadout.Length > 0 ? "   (loadout: " + loadout + ")" : "")));
+        if (view.Stones.Count == 0)
+        {
+            _page.AddChild(Text("You have none yet. Create one below."));
+            return;
+        }
+
+        const int size = 46;
         string equipped = raid.EquippedId(game);
+        var flow = new HFlowContainer();
+        flow.AddThemeConstantOverride("h_separation", 6);
+        flow.AddThemeConstantOverride("v_separation", 6);
         foreach (RaidStone stone in view.Stones)
         {
             string id = stone.Id;
             bool worn = id == equipped && !stone.InTablet;
-            string where = stone.InTablet ? (stone.Tablet == guild.Id ? "In this guild's tablet" : "In another guild's tablet")
-                : worn ? "Equipped in this loadout" : "Carried";
-            Label text = Text(StoneName(view, stone.Skill) + "  -  " + where + "\n" + StoneBonuses(view, stone));
-            text.AddThemeFontSizeOverride("font_size", 14);
-            if (worn) text.Modulate = s_green;
-
-            var buttons = new List<Control>();
-            if (stone.InTablet)
+            bool picked = id == _myStone;
+            var slot = new Button
             {
-                string tablet = stone.Tablet;
-                buttons.Add(Small("Take out", "TexturedButton8x", () => raid.SetTablet(tablet, id, false)));
-            }
-            else
+                CustomMinimumSize = new Vector2(size, size),
+                Icon = StoneFace(game, view, stone.Skill),
+                ExpandIcon = true,
+                IconAlignment = HorizontalAlignment.Center,
+                FocusMode = Control.FocusModeEnum.None,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                TooltipText = StoneName(view, stone.Skill) + "\n" + StoneWhere(stone, guild, worn)
+                    + "\nYour bonus (level 4): " + (stone.L4Kind.Length > 0 ? PlayerBonusText(stone.L4Kind, stone.L4Value) + ", while equipped" : "not earned yet")
+                    + "\nGuild bonus (level 5): " + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) + ", while in the tablet" : "not earned yet"),
+            };
+            StyleBoxFlat look = SlotLook(view, stone.Skill, size, picked);
+            foreach (string state in new[] { "normal", "hover", "pressed", "focus" }) slot.AddThemeStyleboxOverride(state, look);
+            AddSkillCorner(slot, stone.Skill, size);
+            if (stone.InTablet) slot.Modulate = new Color(1, 1, 1, 0.5f);
+            if (worn)
             {
-                buttons.Add(worn
-                    ? Small("Unequip", "TexturedButton8x", () => raid.Equip(game, null))
-                    : Small("Equip", "TexturedActionButtonGreen8x", () => raid.Equip(game, id)));
-                Button place = Small("To tablet", "TexturedButton8x", () => raid.SetTablet(guild.Id, id, true));
-                place.TooltipText = stone.L5Id.Length > 0
-                    ? "Put it in this guild's tablet: its guild bonus then counts for everyone, and it gives you nothing while it is there."
-                    : "This stone has no guild bonus yet, so it would add nothing to the tablet.";
-                buttons.Add(place);
-                Button destroy = Confirm("Destroy", "TexturedButtonCancel8x", () => raid.Destroy(guild.Id, id));
-                destroy.CustomMinimumSize = new Vector2(84, 26);
-                destroy.AddThemeFontSizeOverride("font_size", 13);
-                destroy.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-                buttons.Add(destroy);
+                var dot = new Panel { Size = new Vector2(14, 14), Position = new Vector2(size - 14, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+                dot.AddThemeStyleboxOverride("panel", Round(s_green, new Color(0, 0, 0, 0.8f), 7, 2));
+                slot.AddChild(dot);
             }
-            var row = new List<Control> { IconRect(StoneIcon(game, view, stone.Skill), 26), Grow(text) };
-            row.AddRange(buttons);
-            detail.AddChild(Row(row.ToArray()));
+            slot.Pressed += () =>
+            {
+                _myStone = picked ? null : id;
+                RebuildMarket();
+            };
+            flow.AddChild(slot);
         }
+        _page.AddChild(flow);
+
+        RaidStone? shown = view.Stones.FirstOrDefault(s => s.Id == _myStone);
+        if (shown == null)
+        {
+            _page.AddChild(Hint("Hover over a stone to see what it has, click it to equip it, move it to the tablet or destroy it. "
+                + "Green dot: equipped in this loadout. Faded: in a Guild Tablet."));
+            return;
+        }
+
+        string shownId = shown.Id;
+        bool shownWorn = shownId == equipped && !shown.InTablet;
+        Label name = Short(StoneName(view, shown.Skill) + "  -  " + StoneWhere(shown, guild, shownWorn));
+        name.ClipText = true;
+        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        if (shownWorn) name.Modulate = s_green;
+        var row = new List<Control> { StoneBadge(game, view, shown.Skill, 34), Grow(name) };
+        if (shown.InTablet)
+        {
+            string tablet = shown.Tablet;
+            row.Add(Small("Take out", "TexturedButton8x", () => raid.SetTablet(tablet, shownId, false)));
+        }
+        else
+        {
+            row.Add(shownWorn
+                ? Small("Unequip", "TexturedButton8x", () => raid.Equip(game, null))
+                : Small("Equip", "TexturedActionButtonGreen8x", () => raid.Equip(game, shownId)));
+            Button place = Small("To tablet", "TexturedButton8x", () => raid.SetTablet(guild.Id, shownId, true));
+            place.TooltipText = shown.L5Id.Length > 0
+                ? "Put it in this guild's tablet: its guild bonus then counts for everyone, and it gives you nothing while it is there."
+                : "This stone has no guild bonus yet, so it would add nothing to the tablet.";
+            row.Add(place);
+            Button destroy = Confirm("Destroy", "TexturedButtonCancel8x", () =>
+            {
+                _myStone = null;
+                raid.Destroy(guild.Id, shownId);
+            });
+            destroy.CustomMinimumSize = new Vector2(84, 26);
+            destroy.AddThemeFontSizeOverride("font_size", 13);
+            destroy.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            row.Add(destroy);
+        }
+        _page.AddChild(Row(row.ToArray()));
+        _page.AddChild(Hint(StoneBonuses(view, shown)));
     }
 
     private static Button Small(string text, string variation, Action onPressed)
@@ -685,7 +874,7 @@ internal sealed partial class GuildWindow
                 var slot = new Button
                 {
                     CustomMinimumSize = new Vector2(size, size),
-                    Icon = StoneIcon(game, view, stone.Skill),
+                    Icon = StoneFace(game, view, stone.Skill),
                     ExpandIcon = true,
                     IconAlignment = HorizontalAlignment.Center,
                     FocusMode = Control.FocusModeEnum.None,
@@ -693,8 +882,11 @@ internal sealed partial class GuildWindow
                     TooltipText = StoneName(view, stone.Skill) + "\nFrom " + stone.OwnerName + "\n"
                         + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) : "No guild bonus yet"),
                 };
-                StyleBoxFlat look = Round(new Color(0.16f, 0.13f, 0.09f), picked ? new Color(0.95f, 0.8f, 0.4f) : stone.L5Id.Length > 0 ? s_green : new Color(0.5f, 0.45f, 0.35f), size / 2);
-                look.ContentMarginLeft = look.ContentMarginTop = look.ContentMarginRight = look.ContentMarginBottom = 7;
+                // Ringed in its gem's colour; the one picked gets a wide white ring, and a stone without a
+                // guild bonus (it gives the guild nothing yet) is shown faded.
+                StyleBoxFlat look = SlotLook(view, stone.Skill, size, picked);
+                AddSkillCorner(slot, stone.Skill, size);
+                if (stone.L5Id.Length == 0) slot.Modulate = new Color(1, 1, 1, 0.5f);
                 foreach (string state in new[] { "normal", "hover", "pressed", "focus" }) slot.AddThemeStyleboxOverride(state, look);
                 slot.Pressed += () =>
                 {
@@ -707,14 +899,23 @@ internal sealed partial class GuildWindow
         }
 
         // The round tablet itself.
-        int width = 8 * (size + 5) + 70;
+        // The picture has a wide carved rim: its flat face is the inner three quarters, so the tablet is made
+        // large enough for the outermost slots (3.5 slots across, 1.5 up from the middle) to stay on the face.
+        Texture2D? art = Icons.Art("tablet.png");
+        const int gap = 5;
+        double reach = Math.Sqrt(3.5 * 3.5 + 1.5 * 1.5) * (size + gap) + size / 2.0;
+        int width = art != null ? (int)Math.Ceiling(2 * reach / 0.75) : 8 * (size + gap) + 70;
         var tablet = new PanelContainer { CustomMinimumSize = new Vector2(width, width), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
-        StyleBoxFlat stoneLook = Round(new Color(0.22f, 0.2f, 0.17f), new Color(0.55f, 0.47f, 0.3f), width / 2, 4);
+        // With a picture built into the mod (Assets\tablet.png) the tablet is that picture; without, a plain disc.
+        StyleBox stoneLook = art != null
+            ? new StyleBoxTexture { Texture = art }
+            : Round(new Color(0.22f, 0.2f, 0.17f), new Color(0.55f, 0.47f, 0.3f), width / 2, 4);
         stoneLook.ContentMarginLeft = stoneLook.ContentMarginTop = stoneLook.ContentMarginRight = stoneLook.ContentMarginBottom = 30;
         tablet.AddThemeStyleboxOverride("panel", stoneLook);
         tablet.AddChild(rows);
         _page.AddChild(tablet);
-        _page.AddChild(Hint(view.Tablet.Count + " of " + view.TabletSlots + " slots filled. Click a stone to see it. Put one of yours in from the Raid Stones page. "
+        _page.AddChild(Hint(view.Tablet.Count + " of " + view.TabletSlots + " slots filled. Click a stone to see it. The small icon on a stone is its skill; "
+            + "faded stones have no guild bonus yet. Put one of yours in from the Raid Stones page. "
             + (guild.Rank == "member" ? "You can take out the stones you placed; the owner and officers manage the rest."
                 : "As " + (guild.Rank == "owner" ? "owner" : "an officer") + " you can take out anyone's stone; it goes back to its owner.")));
 
@@ -723,7 +924,7 @@ internal sealed partial class GuildWindow
         bool mine = shown.OwnerId == _service.SteamId;
         Label about = Text(StoneName(view, shown.Skill) + " from " + (mine ? "you" : shown.OwnerName) + ": "
             + (shown.L5Id.Length > 0 ? BonusText(view, shown.L5Id, shown.L5Value) : "no guild bonus yet") + ".");
-        var line = new List<Control> { IconRect(StoneIcon(game, view, shown.Skill), 28), Grow(about) };
+        var line = new List<Control> { StoneBadge(game, view, shown.Skill, 34), Grow(about) };
         if (mine || guild.Rank != "member")
         {
             string id = shown.Id;
@@ -739,6 +940,43 @@ internal sealed partial class GuildWindow
     }
 
     // ---- waiting area and fight ----
+
+    /// <summary>
+    /// What hovering the boss's picture shows: its health and combat level for the party as it stands (the
+    /// server works them out, see RaidFight), next to what the monster is like outside a raid.
+    /// </summary>
+    private static string BossTip(RaidFight fight, RaidView view, Enemy? boss, string bossName, bool waiting)
+    {
+        var tip = new System.Text.StringBuilder(bossName);
+        if (fight.MaxHp <= 0)
+        {
+            tip.Append("\nIts health and combat level are set for the party when the raid starts.");
+            return tip.ToString();
+        }
+        List<RaidFighter> party = fight.Fighters.Where(f => !f.Left).ToList();
+        tip.Append("\nCombat level: ").Append(fight.BossLevel.ToString("N0"));
+        if (boss != null) tip.Append("  (normally ").Append(boss.CombatLevel.ToString("N0")).Append(')');
+        tip.Append("\nHealth: ");
+        if (!waiting) tip.Append(Math.Max(0, fight.Hp).ToString("N0")).Append(" / ");
+        tip.Append(fight.MaxHp.ToString("N0"));
+        if (boss != null) tip.Append("  (normally ").Append(boss.BaseMaxHitpoints.ToString("N0")).Append(')');
+        if (boss != null)
+        {
+            // The same rule RaidBoss uses to scale the damage of my game's copy.
+            double hits = Math.Clamp(fight.BossLevel / (double)Math.Max(1, boss.CombatLevel), 0.25, 4.0);
+            tip.Append("\nDamage: ").Append(Math.Round(hits * 100).ToString("N0")).Append("% of a normal ").Append(bossName).Append("'s");
+        }
+        tip.Append("\n\nSized for ").Append(party.Count == 1 ? "1 player" : party.Count + " players")
+            .Append(" dealing ").Append(party.Sum(f => f.Dps).ToString("N0")).Append(" damage per second together.");
+        RaidLevel? info = view.Levels.FirstOrDefault(l => l.Level == fight.Level);
+        if (info != null)
+        {
+            tip.Append("\nPlanned to last about ").Append(info.Seconds).Append(" seconds.");
+            if (info.Mult > 1) tip.Append("\nLevel ").Append(info.Level).Append(" bosses are ").Append(Math.Round((info.Mult - 1) * 100)).Append("% above the party.");
+        }
+        if (waiting) tip.Append("\n\nThese numbers change as players join or leave, and are fixed when the raid starts.");
+        return tip.ToString();
+    }
 
     private void BuildRaidFight(Game game, RaidService raid, RaidFight fight, RaidView view)
     {
@@ -756,6 +994,12 @@ internal sealed partial class GuildWindow
         {
             head.AddChild(Text("Waiting area. The fight needs at least " + view.MinParty + " players and holds " + view.MaxParty
                 + ". When it starts, your character stops what it is doing and fights the boss. The boss is sized for everyone here."));
+            // A server from before the preview sends no size until the raid starts.
+            if (fight.MaxHp > 0)
+            {
+                head.AddChild(Short("Boss right now: " + fight.MaxHp.ToString("N0") + " health, combat level " + fight.BossLevel
+                    + ". Hover its picture for more."));
+            }
         }
         else
         {
@@ -768,12 +1012,16 @@ internal sealed partial class GuildWindow
             head.AddChild(health);
             head.AddChild(Short("Boss health " + Math.Max(0, fight.Hp).ToString("N0") + " / " + fight.MaxHp.ToString("N0") + "   Combat level " + fight.BossLevel));
         }
-        _page.AddChild(Row(IconRect(boss?.Sprite, 96), head));
+        TextureRect picture = IconRect(boss?.Sprite, 96);
+        picture.MouseFilter = Control.MouseFilterEnum.Stop;
+        picture.MouseDefaultCursorShape = Control.CursorShape.Help;
+        picture.TooltipText = BossTip(fight, view, boss, bossName, waiting);
+        _page.AddChild(Row(picture, head));
 
         var boxes = new GridContainer { Columns = 3, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         boxes.AddThemeConstantOverride("h_separation", 8);
         boxes.AddThemeConstantOverride("v_separation", 8);
-        foreach (RaidFighter fighter in fight.Fighters) boxes.AddChild(FighterBox(fighter, fighter.Id == me, fighter.Id == fight.LeaderId, waiting, view));
+        foreach (RaidFighter fighter in fight.Fighters) boxes.AddChild(FighterBox(fighter, fighter.Id == me, fighter.Id == fight.LeaderId, waiting, view, fight));
         _page.AddChild(boxes);
 
         RaidFighter? mine = fight.Fighters.FirstOrDefault(f => f.Id == me);
@@ -814,7 +1062,34 @@ internal sealed partial class GuildWindow
     }
 
     /// <summary>One fighter: name, health, damage dealt, and a skull and crossbones once they have fallen or left.</summary>
-    private static Control FighterBox(RaidFighter fighter, bool me, bool leader, bool waiting, RaidView view)
+    /// <summary>What hovering a player's card shows: what they came into the raid with, as the server counts it.</summary>
+    private static string FighterTip(RaidFighter fighter, bool me, bool leader, bool waiting, RaidView view, RaidFight fight)
+    {
+        var tip = new System.Text.StringBuilder(fighter.Name);
+        if (me) tip.Append(" (you)");
+        if (leader) tip.Append("  -  leader");
+        tip.Append("\nCombat level: ").Append(fighter.Level.ToString("N0"));
+        tip.Append("\nDamage per second: ").Append(fighter.Dps.ToString("N0"));
+        tip.Append("\nHealth: ");
+        if (!waiting) tip.Append(Math.Clamp(fighter.Hp, 0, Math.Max(1, fighter.MaxHp)).ToString("N0")).Append(" / ");
+        tip.Append(fighter.MaxHp.ToString("N0"));
+        tip.Append("\nRaid Stone: ").Append(StoneName(view, fighter.Skill));
+        if (!waiting) tip.Append("\nDamage dealt: ").Append(fighter.Damage.ToString("N0"));
+        RaidLevel? info = view.Levels.FirstOrDefault(l => l.Level == fight.Level);
+        if (info != null && !fighter.Left)
+        {
+            tip.Append("\n\n").Append(waiting ? "Adds " : "Added ").Append(Math.Round(fighter.Dps * info.Seconds * info.Mult).ToString("N0"))
+                .Append(" to the boss's health.");
+        }
+        tip.Append(fighter.Helper
+            ? "\nHelping: already had this week's reward for this level, so gets none."
+            : "\nGets this level's reward if the raid is won.");
+        if (fighter.Left) tip.Append("\nLeft the raid.");
+        else if (!waiting && !fighter.Alive) tip.Append("\nFallen: stays to watch and is still rewarded.");
+        return tip.ToString();
+    }
+
+    private Control FighterBox(RaidFighter fighter, bool me, bool leader, bool waiting, RaidView view, RaidFight fight)
     {
         bool down = !waiting && (!fighter.Alive || fighter.Left);
         var box = new PanelContainer { CustomMinimumSize = new Vector2(196, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -828,7 +1103,11 @@ internal sealed partial class GuildWindow
         Label name = Short(fighter.Name + (me ? " (you)" : ""));
         name.ClipText = true;
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        // The colour they picked under "My look", as everywhere else their name shows.
         if (down) name.Modulate = s_dim;
+        else Looks.Tint(name, Looks.ColorOf(_service, _service.MemberById(fighter.Id)));
+        box.TooltipText = FighterTip(fighter, me, leader, waiting, view, fight);
+        box.MouseDefaultCursorShape = Control.CursorShape.Help;
         var top = new List<Control>();
         if (down)
         {
@@ -859,6 +1138,7 @@ internal sealed partial class GuildWindow
                 MinValue = 0, MaxValue = Math.Max(1, fighter.MaxHp), Value = hp, ShowPercentage = false, CustomMinimumSize = new Vector2(0, 12),
             };
             health.Modulate = down ? new Color(0.5f, 0.5f, 0.5f) : new Color(0.5f, 0.95f, 0.5f);
+            health.MouseFilter = Control.MouseFilterEnum.Ignore; // So hovering it still shows the card's tooltip.
             rows.AddChild(health);
             Label info = Short(fighter.Left ? "Left the raid" : !fighter.Alive ? "Fallen" : hp.ToString("N0") + " / " + fighter.MaxHp.ToString("N0") + " HP");
             info.AddThemeFontSizeOverride("font_size", 13);

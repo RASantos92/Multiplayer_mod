@@ -1222,3 +1222,127 @@ test('look: validation', async () => {
   // A refused change leaves the stored look alone.
   assert.deepEqual((await ok(p, 'GET', '/me')).look, { portrait: 'A:B', color: 15 });
 });
+
+// ---------- custom tiers ----------
+
+test('tiers: staff make up to 3, name and switch them, and members never can', async () => {
+  const { owner, officer, member, guild } = await trio();
+  const path = `/guilds/${guild.id}/tiers`;
+  const mine = async (p) => (await ok(p, 'GET', '/me')).guilds.find((x) => x.id === guild.id);
+
+  await fails(403, 'forbidden', member, 'POST', path, { name: 'Recruit' });
+  for (const name of ['x', 'Officer', 'member', 'way too long a tier name', 'bad!', 7]) {
+    await fails(400, 'invalid_tier', owner, 'POST', path, { name });
+  }
+  await fails(400, 'invalid_tier', owner, 'POST', path, { name: 'Recruit', features: { nope: false } });
+  await fails(400, 'invalid_tier', owner, 'POST', path, { name: 'Recruit', features: { 'grounds:moat': false } });
+  assert.deepEqual((await mine(owner)).tiers, []);
+
+  const { tier: recruit } = await ok(officer, 'POST', path, { name: ' Recruit ', features: { market: false, raids: false } });
+  assert.equal(recruit.name, 'Recruit');
+  assert.deepEqual([...recruit.off].sort(), ['market', 'raids']);
+  await fails(409, 'tier_name_taken', owner, 'POST', path, { name: 'recruit' });
+  const { tier: veteran } = await ok(owner, 'POST', path, { name: 'Veteran' });
+  assert.deepEqual(veteran.off, []);
+  await ok(owner, 'POST', path, { name: 'Trader' });
+  await fails(409, 'tier_limit', owner, 'POST', path, { name: 'Fourth' });
+  assert.deepEqual((await mine(member)).tiers.map((t) => t.name), ['Recruit', 'Veteran', 'Trader']);
+  assert.equal((await mine(member)).tier, '');
+  assert.deepEqual((await ok(member, 'GET', `/guilds/${guild.id}`)).guild.tiers.map((t) => t.name), ['Recruit', 'Veteran', 'Trader']);
+  // Outsiders do not see a guild's tiers.
+  assert.equal((await ok(await newPlayer(), 'GET', `/guilds/${guild.id}`)).guild.tiers, undefined);
+
+  await fails(403, 'forbidden', member, 'PATCH', `${path}/${recruit.id}`, { name: 'Mine' });
+  await fails(404, 'tier_not_found', owner, 'PATCH', `${path}/00000000`, { name: 'Ghost' });
+  await fails(404, 'tier_not_found', owner, 'PATCH', `${path}/nope`, { name: 'Ghost' });
+  await fails(400, 'nothing_to_update', owner, 'PATCH', `${path}/${recruit.id}`, {});
+  await fails(409, 'tier_name_taken', owner, 'PATCH', `${path}/${recruit.id}`, { name: 'VETERAN' });
+  // Keeping its own name (in other capitals) is not a clash; switches change one at a time.
+  const patched = await ok(officer, 'PATCH', `${path}/${recruit.id}`, { name: 'RECRUIT', features: { market: true, grounds: false } });
+  assert.equal(patched.tier.name, 'RECRUIT');
+  assert.deepEqual([...patched.tier.off].sort(), ['grounds', 'raids']);
+  assert.equal(patched.tiers.length, 3);
+
+  await fails(403, 'forbidden', member, 'DELETE', `${path}/${veteran.id}`);
+  assert.equal((await ok(officer, 'DELETE', `${path}/${veteran.id}`)).tiers.length, 2);
+  await fails(404, 'tier_not_found', officer, 'DELETE', `${path}/${veteran.id}`);
+  await ok(owner, 'POST', path, { name: 'Veteran' }); // room again
+});
+
+test('tiers: only plain members can be put in one, and it limits what they can use', async () => {
+  const { owner, officer, member, guild } = await trio();
+  const other = await newPlayer('Other');
+  await addTo(guild, owner, other);
+  const g = `/guilds/${guild.id}`;
+  const seen = async (p) => (await ok(p, 'POST', '/sync', {})).guilds.find((x) => x.id === guild.id);
+  const { tier } = await ok(owner, 'POST', `${g}/tiers`, { name: 'Recruit', features: { market: false, raids: false, partyXp: false } });
+
+  await fails(403, 'forbidden', member, 'POST', `${g}/members/${other.id}/tier`, { tier: tier.id });
+  await fails(404, 'tier_not_found', owner, 'POST', `${g}/members/${member.id}/tier`, { tier: 'ffffffff' });
+  await fails(403, 'forbidden', owner, 'POST', `${g}/members/${officer.id}/tier`, { tier: tier.id });
+  await fails(403, 'forbidden', officer, 'POST', `${g}/members/${owner.id}/tier`, { tier: tier.id });
+  await fails(400, 'invalid_target', officer, 'POST', `${g}/members/${officer.id}/tier`, { tier: tier.id });
+
+  await ok(officer, 'POST', `${g}/members/${member.id}/tier`, { tier: tier.id });
+  // The member's own game is told the tier's features are off; everyone else is not.
+  const mine = await seen(member);
+  assert.equal(mine.tier, tier.id);
+  assert.equal(mine.rank, 'member');
+  assert.deepEqual([...mine.off].sort(), ['market', 'partyXp', 'raids']);
+  assert.equal(mine.raid, undefined);
+  assert.deepEqual([...(await ok(member, 'GET', '/me')).guilds.find((x) => x.id === guild.id).featuresOff].sort(), ['market', 'partyXp', 'raids']);
+  const others = await seen(other);
+  assert.deepEqual(others.off, []);
+  assert.equal(others.tier, '');
+  assert.ok(others.raid);
+  assert.equal(others.members.find((m) => m.id === member.id).tier, tier.id);
+  assert.equal(others.members.find((m) => m.id === other.id).tier, undefined);
+
+  // The server holds the line too, not just the game's menus.
+  assert.equal((await ok(member, 'GET', `${g}/market`)).off, true);
+  assert.equal((await ok(other, 'GET', `${g}/market`)).off, undefined);
+  await fails(403, 'tier_off', member, 'POST', `${g}/market`, { item: 'Melvor:Oak_Logs', qty: 1, price: 10 });
+  assert.equal((await ok(member, 'GET', `${g}/raid`)).off, true);
+
+  // The guild's own switches and the tier's add up.
+  await ok(owner, 'PATCH', g, { features: { partyCombat: false } });
+  assert.deepEqual([...(await seen(member)).off].sort(), ['market', 'partyCombat', 'partyXp', 'raids']);
+  assert.deepEqual((await seen(other)).off, ['partyCombat']);
+  await ok(owner, 'PATCH', g, { features: { partyCombat: true } });
+
+  // Switching a feature back on for the tier reaches its members.
+  await ok(owner, 'PATCH', `${g}/tiers/${tier.id}`, { features: { market: true } });
+  assert.deepEqual([...(await seen(member)).off].sort(), ['partyXp', 'raids']);
+  assert.equal((await ok(member, 'GET', `${g}/market`)).off, undefined);
+
+  // An officer is never in a tier: promoting takes the member out of it, for good.
+  await ok(owner, 'POST', `${g}/members/${member.id}/rank`, { rank: 'officer' });
+  assert.deepEqual((await seen(member)).off, []);
+  await ok(owner, 'POST', `${g}/members/${member.id}/rank`, { rank: 'member' });
+  assert.equal((await seen(member)).tier, '');
+
+  // '' takes a member out; deleting a tier takes everyone out.
+  await ok(owner, 'POST', `${g}/members/${member.id}/tier`, { tier: tier.id });
+  await ok(owner, 'POST', `${g}/members/${other.id}/tier`, { tier: tier.id });
+  await ok(officer, 'POST', `${g}/members/${other.id}/tier`, { tier: '' });
+  assert.equal((await seen(other)).tier, '');
+  assert.equal((await seen(member)).tier, tier.id);
+  await ok(owner, 'DELETE', `${g}/tiers/${tier.id}`);
+  const after = await seen(member);
+  assert.equal(after.tier, '');
+  assert.deepEqual(after.off, []);
+  assert.equal(after.members.find((m) => m.id === member.id).tier, undefined);
+});
+
+test('tiers: a tier without Guild Grounds gets no bonuses and adds no counts', async () => {
+  const { owner, member, guild } = await trio();
+  const g = `/guilds/${guild.id}`;
+  const { tier } = await ok(owner, 'POST', `${g}/tiers`, { name: 'Guest', features: { grounds: false } });
+  await ok(owner, 'POST', `${g}/members/${member.id}/tier`, { tier: tier.id });
+  assert.equal((await ok(member, 'GET', `${g}/grounds`)).off, true);
+  assert.equal((await ok(owner, 'GET', `${g}/grounds`)).off, undefined);
+  await fails(403, 'tier_off', member, 'POST', `${g}/grounds/donate`, { task: 'x', item: 'y', qty: 1, nonce: 'n' });
+  const synced = await ok(member, 'POST', '/sync', { grounds: { seq: 1, counts: {} } });
+  assert.equal(synced.groundsAck, 1);
+  assert.deepEqual(synced.guilds.find((x) => x.id === guild.id).bonuses, []);
+});

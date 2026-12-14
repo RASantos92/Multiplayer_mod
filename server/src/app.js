@@ -7,6 +7,7 @@ import { catalogue, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
 import { createRaid } from './raid.js';
+import { MAX_TIERS, isTierId, memberOff, newTierId, tierBlocks, tierOf, tierOut, tiersOf, vTierFeatures, vTierName } from './tiers.js';
 
 export const PROTOCOL = 1;
 
@@ -274,12 +275,16 @@ const memberOut = (guild, m, withPresence) => ({
   id: m.playerId,
   name: m.name,
   rank: rankOf(guild, m),
+  // The custom tier a plain member is in (see tiers.js). Only sent when they are in one.
+  ...(tierOf(guild, m) ? { tier: m.tier } : {}),
   joinedAt: ms(m.joinedAt),
   // Only sent when set, so the roster does not grow for players who never picked one.
   ...(m.look?.portrait ? { portrait: m.look.portrait } : {}),
   ...(m.look?.color ? { color: m.look.color } : {}),
   ...(withPresence ? { lastSeen: ms(m.lastSeen), status: statusOut(m.status) } : {}),
 });
+/** What a member's own game needs about a guild's tiers: all of them, and the one they are in ('' for none). */
+const tiersOut = (guild, member) => ({ tiers: tiersOf(guild).map(tierOut), tier: tierOf(guild, member)?.id ?? '' });
 const inviteOut = (r) => ({ guildId: String(r.guildId), guildName: r.guildName, by: r.by, byName: r.byName, at: ms(r.at) });
 const RANK_ORDER = { owner: 0, officer: 1, member: 2 };
 const sortMembers = (list) => list.sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank] || a.name.localeCompare(b.name));
@@ -348,13 +353,13 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
   }
   const unknownCaller = () => new HttpError(401, 'unauthorized', 'Unknown Steam ID or wrong key. Register first with POST /register.');
 
-  /** Guild + my membership + my effective rank (null when I am not a member). */
+  /** Guild + my membership + my effective rank (null when I am not a member) + my custom tier (or null). */
   async function guildCtx(idParam, me) {
     const gid = vGuildId(idParam);
     const [guild, member] = await Promise.all([store.getGuild(gid), store.getMember(gid, me)]);
     if (!guild) throw notFound('guild_not_found', 'Guild not found');
     const rank = guild.ownerId === me ? 'owner' : member ? rankOf(guild, member) : null;
-    return { gid, guild, member, rank };
+    return { gid, guild, member, rank, tier: member ? tierOf(guild, member) : null };
   }
   function requireRank(ctx, ...allowed) {
     if (!ctx.rank) throw new HttpError(403, 'not_member', 'You are not a member of this guild');
@@ -439,7 +444,9 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         player: { id: me, name: player.name },
         testers: player.testers === true,
         look: lookOut(player.look),
-        guilds: memberships.map(({ member, guild }) => guildOut(guild, { rank: rankOf(guild, member) })),
+        // `featuresOff` here is what is off for me: the guild's switches plus what my tier lacks.
+        guilds: memberships.map(({ member, guild }) =>
+          guildOut(guild, { rank: rankOf(guild, member), featuresOff: memberOff(guild, member), ...tiersOut(guild, member) })),
         invites: reqs.filter((r) => r.kind === 'invite').map(inviteOut),
         requests: reqs.filter((r) => r.kind === 'request').map((r) => ({ guildId: String(r.guildId), guildName: r.guildName, at: ms(r.at) })),
         limits: { maxGuilds: L.maxGuildsPerPlayer, maxMembers: L.maxMembersPerGuild },
@@ -520,6 +527,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       ]);
       await market.sweep();
       const [claims, raids] = await Promise.all([market.pendingClaims(me), raid.summaries(memberships.map((m) => m.guild), me, t)]);
+      // What my custom tier in each guild may not use (see tiers.js).
+      const blocked = memberships.map(({ member, guild }) => (feature) => tierBlocks(tierOf(guild, member), feature));
 
       // Guild Grounds belong to the guild. Counts (kills, laps, thieving) ride along and go to every
       // guild I am in; each numbered batch is applied once.
@@ -528,10 +537,11 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       let groundsOf = await Promise.all(memberships.map(({ guild }) => grounds.pool(guild, rows.get(String(guild._id)))));
       let groundsAck = null;
       if (body.grounds !== undefined) {
-        const counted = await grounds.applyCounts(self, body.grounds,
-          groundsOf.map((guild) => ({ guild, members: rows.get(String(guild._id)).length })));
+        // A guild where my tier has no Guild Grounds gets none of my counts.
+        const counting = groundsOf.map((guild, i) => ({ guild, i, members: rows.get(String(guild._id)).length })).filter((g) => !blocked[g.i]('grounds'));
+        const counted = await grounds.applyCounts(self, body.grounds, counting);
         groundsAck = counted.ack;
-        groundsOf = counted.guilds;
+        counted.guilds.forEach((guild, k) => { groundsOf[counting[k].i] = guild; });
       }
 
       // The cursor is "<newest timestamp seen>-<ids seen inside the overlap window>". Each
@@ -564,12 +574,14 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           name: guild.name,
           rank: rankOf(guild, member),
           marketRev: guild.marketRev ?? 0,
-          off: offKeys(guild),
+          // What is off for me: the guild's switches plus what my tier lacks.
+          off: memberOff(guild, member),
+          ...tiersOut(guild, member),
           // The game takes the largest of each bonus over my guilds, so nothing counts twice.
           groundsRev: grounds.revOf(groundsOf[i], t),
-          bonuses: grounds.bonusesOf(groundsOf[i], t),
+          bonuses: blocked[i]('grounds') ? [] : grounds.bonusesOf(groundsOf[i], t),
           // Guild raids: level, tablet bonuses, and the raids open or being fought. Left out while off.
-          ...(raids[i] ? { raid: raids[i] } : {}),
+          ...(raids[i] && !blocked[i]('raids') ? { raid: raids[i] } : {}),
           members: sortMembers(byGuild.get(String(guild._id))),
         })),
         claims,
@@ -704,6 +716,8 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           memberCount: roster ? roster.length : await store.countMembers(ctx.gid),
           myRank: ctx.rank,
           myPending: mine?.kind ?? null,
+          // Tiers are the guild's own business: only members see them.
+          ...(ctx.member ? tiersOut(ctx.guild, ctx.member) : {}),
         }),
         // Who is in a guild (names and Steam IDs) is only shown to its members.
         members: roster ? sortMembers(roster.map((m) => memberOut(ctx.guild, m, true))) : [],
@@ -901,6 +915,69 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
       return { ok: true, playerId: t.target, rank: body.rank };
     },
 
+    // ----- custom tiers (see tiers.js): made and handed out by the owner and officers -----
+
+    async addTier({ me, params, body }) {
+      const ctx = await guildCtx(params.id, me);
+      requireRank(ctx, 'owner', 'officer');
+      const name = vTierName(body.name);
+      const tier = { id: newTierId(), name, nameLower: name.toLowerCase(), off: body.features === undefined ? [] : vTierFeatures(body.features) };
+      const after = await store.addTier(ctx.gid, tier, MAX_TIERS);
+      if (!after) {
+        const have = tiersOf(await store.getGuild(ctx.gid));
+        if (have.some((t) => t.nameLower === tier.nameLower)) throw conflict('tier_name_taken', 'This guild already has a tier with that name');
+        throw conflict('tier_limit', `A guild can have at most ${MAX_TIERS} custom tiers`);
+      }
+      return reply(201, { tier: tierOut(tier), tiers: tiersOf(after).map(tierOut) });
+    },
+
+    async patchTier({ me, params, body }) {
+      const ctx = await guildCtx(params.id, me);
+      requireRank(ctx, 'owner', 'officer');
+      const missing = () => notFound('tier_not_found', 'This guild has no such tier');
+      const tier = isTierId(params.tierId) ? tiersOf(ctx.guild).find((t) => t.id === params.tierId) : null;
+      if (!tier) throw missing();
+      const set = {};
+      if (body.name !== undefined) {
+        set.name = vTierName(body.name);
+        set.nameLower = set.name.toLowerCase();
+      }
+      // Whoever saves last wins when two people switch the same tier's features at the same moment.
+      if (body.features !== undefined) set.off = vTierFeatures(body.features, tier.off);
+      if (!Object.keys(set).length) throw bad('nothing_to_update', 'Send name and/or features');
+      const after = await store.updateTier(ctx.gid, tier.id, set);
+      if (!after) {
+        const have = tiersOf(await store.getGuild(ctx.gid));
+        if (!have.some((t) => t.id === tier.id)) throw missing();
+        throw conflict('tier_name_taken', 'This guild already has a tier with that name');
+      }
+      // Bonuses a tier gains or loses reach its members' games when these numbers move.
+      await Promise.all([store.bumpGrounds(ctx.gid), store.bumpRaid(ctx.gid), store.bumpMarket(ctx.gid)]);
+      return { tier: tierOut(tiersOf(after).find((t) => t.id === tier.id)), tiers: tiersOf(after).map(tierOut) };
+    },
+
+    // The tier's members go back to being plain members, with every feature the guild has on.
+    async deleteTier({ me, params }) {
+      const ctx = await guildCtx(params.id, me);
+      requireRank(ctx, 'owner', 'officer');
+      const after = isTierId(params.tierId) ? await store.removeTier(ctx.gid, params.tierId) : null;
+      if (!after) throw notFound('tier_not_found', 'This guild has no such tier');
+      return { ok: true, tiers: tiersOf(after).map(tierOut) };
+    },
+
+    // `tier` is a tier's id, or '' to make them a plain member again.
+    async setTier({ me, params, body }) {
+      const ctx = await guildCtx(params.id, me);
+      requireRank(ctx, 'owner', 'officer');
+      const tierId = body.tier ?? '';
+      if (tierId !== '' && !tiersOf(ctx.guild).some((t) => t.id === tierId)) throw notFound('tier_not_found', 'This guild has no such tier');
+      const t = await targetMember(ctx, params.playerId, me, 'You cannot put yourself in a tier');
+      if (t.rank !== 'member' || !(await store.setTier(ctx.gid, t.target, tierId || null))) {
+        throw forbidden('Only members can be put in a tier, not the owner or officers');
+      }
+      return { ok: true, playerId: t.target, tier: tierId };
+    },
+
     async transfer({ me, params, body }) {
       const ctx = await guildCtx(params.id, me);
       requireRank(ctx, 'owner');
@@ -978,6 +1055,10 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ['POST', 'guilds/:id/leave', h.leave],
     ['DELETE', 'guilds/:id/members/:playerId', h.kick],
     ['POST', 'guilds/:id/members/:playerId/rank', h.setRank],
+    ['POST', 'guilds/:id/members/:playerId/tier', h.setTier],
+    ['POST', 'guilds/:id/tiers', h.addTier],
+    ['PATCH', 'guilds/:id/tiers/:tierId', h.patchTier],
+    ['DELETE', 'guilds/:id/tiers/:tierId', h.deleteTier],
     ['POST', 'guilds/:id/transfer', h.transfer],
     ['POST', 'guilds/:id/messages', h.postMessage],
     ['GET', 'guilds/:id/messages', h.history],
