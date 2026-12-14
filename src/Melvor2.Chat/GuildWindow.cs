@@ -1183,6 +1183,72 @@ internal sealed partial class GuildWindow
         return scroll;
     }
 
+    // ---- hover text ----
+
+    private PanelContainer? _tip;
+    private Control? _tipOwner;
+
+    /// <summary>
+    /// Text shown while the mouse is over a control, in a dark box of the mod's own. Used in place of
+    /// Godot's tooltip, which the game's theme draws with no background: several lines of it over a busy
+    /// page cannot be read.
+    /// </summary>
+    private void Tip(Control on, string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (on.MouseFilter == Control.MouseFilterEnum.Ignore) on.MouseFilter = Control.MouseFilterEnum.Pass;
+        on.MouseEntered += () => ShowTip(on, text);
+        on.MouseExited += () => HideTip(on);
+        on.TreeExiting += () => HideTip(on);
+    }
+
+    private void ShowTip(Control on, string text)
+    {
+        HideTip(_tipOwner);
+        bool wide = text.Split('\n').Any(line => line.Length > 64);
+        var label = new Label
+        {
+            Text = text,
+            AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+            AutowrapMode = wide ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off,
+            CustomMinimumSize = new Vector2(wide ? 440 : 0, 0),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        label.AddThemeFontSizeOverride("font_size", 14);
+        label.AddThemeColorOverride("font_color", new Color("E2DBCD"));
+        var box = new PanelContainer { TopLevel = true, ZIndex = 100, MouseFilter = Control.MouseFilterEnum.Ignore };
+        box.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.07f, 0.06f, 0.05f, 0.97f),
+            BorderColor = new Color(0.55f, 0.47f, 0.3f),
+            BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 7, ContentMarginBottom = 7,
+        });
+        box.AddChild(label);
+        _backdrop.AddChild(box);
+        _tip = box;
+        _tipOwner = on;
+
+        // Below and right of the pointer, pulled back inside the window where it would stick out.
+        Vector2 size = box.GetCombinedMinimumSize();
+        if (wide) size = new Vector2(Math.Max(size.X, 460), size.Y);
+        Vector2 screen = _backdrop.GetViewportRect().Size;
+        Vector2 at = _backdrop.GetViewport().GetMousePosition() + new Vector2(16, 20);
+        if (at.X + size.X > screen.X - 6) at.X = Math.Max(6, screen.X - 6 - size.X);
+        if (at.Y + size.Y > screen.Y - 6) at.Y = Math.Max(6, _backdrop.GetViewport().GetMousePosition().Y - size.Y - 10);
+        box.GlobalPosition = at;
+        box.ResetSize();
+    }
+
+    private void HideTip(Control? on)
+    {
+        if (on == null || !ReferenceEquals(on, _tipOwner)) return;
+        _tipOwner = null;
+        if (_tip != null && GodotObject.IsInstanceValid(_tip)) _tip.QueueFree();
+        _tip = null;
+    }
+
     private static HBoxContainer Row(params Control[] items)
     {
         var row = new HBoxContainer();
