@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Melvor2.Chat</RootNamespace>
-    <Version>0.12.0</Version>
+    <Version>0.12.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <!-- Pictures the mod ships inside its DLL (see Icons.Art). Each is optional: the mod draws a plain shape without it. -->

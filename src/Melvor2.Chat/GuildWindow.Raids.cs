@@ -564,7 +564,7 @@ internal sealed partial class GuildWindow
             open.CustomMinimumSize = new Vector2(90, 30);
             open.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             open.Disabled = stone == null || raid.Busy;
-            open.TooltipText = stone == null ? "Equip a Raid Stone first." : "Open a waiting area for this level. Your game picks the boss.";
+            Tip(open, stone == null ? "Equip a Raid Stone first." : "Open a waiting area for this level. Your game picks the boss.");
             table.AddChild(open);
         }
         _page.AddChild(table);
@@ -583,7 +583,7 @@ internal sealed partial class GuildWindow
                 Button join = Action(fight.Invited ? "Join (you are asked)" : "Join", "TexturedActionButtonGreen8x", () => raid.Join(game, guild.Id, id));
                 join.CustomMinimumSize = new Vector2(150, 30);
                 join.Disabled = stone == null || raid.Busy || fight.Fighters.Count >= view.MaxParty;
-                join.TooltipText = stone == null ? "Equip a Raid Stone first." : "";
+                Tip(join, stone == null ? "Equip a Raid Stone first." : "");
                 _page.AddChild(Row(Grow(line), join));
             }
             else
@@ -626,7 +626,7 @@ internal sealed partial class GuildWindow
             Button collect = Action(market.Collecting(id) ? "Collecting..." : "Collect", "TexturedActionButtonGreen8x", () => market.Collect(id));
             collect.CustomMinimumSize = new Vector2(120, 30);
             collect.Disabled = market.Collecting(id) || item == null;
-            collect.TooltipText = item == null ? "Your game does not have this item." : "";
+            Tip(collect, item == null ? "Your game does not have this item." : "");
             _page.AddChild(Row(IconRect(item?.Icon, 28),
                 Grow(Text(qty.ToString("N0") + " " + (item == null ? claim.Item : BankAccess.Name(item, qty)) + "   (raid: " + claim.Other + ")")), collect));
         }
@@ -710,7 +710,7 @@ internal sealed partial class GuildWindow
         create.CustomMinimumSize = new Vector2(280, 36);
         create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         create.Disabled = blocked != null || raid.Busy;
-        create.TooltipText = blocked ?? "";
+        Tip(create, blocked ?? "");
         detail.AddChild(create);
         if (!view.Unlocked) detail.AddChild(Hint("This guild's first stone unlocks raids for everyone in it."));
     }
@@ -750,10 +750,10 @@ internal sealed partial class GuildWindow
                 IconAlignment = HorizontalAlignment.Center,
                 FocusMode = Control.FocusModeEnum.None,
                 MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-                TooltipText = StoneName(view, stone.Skill) + "\n" + StoneWhere(stone, guild, worn)
-                    + "\nYour bonus (level 4): " + (stone.L4Kind.Length > 0 ? PlayerBonusText(stone.L4Kind, stone.L4Value) + ", while equipped" : "not earned yet")
-                    + "\nGuild bonus (level 5): " + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) + ", while in the tablet" : "not earned yet"),
             };
+            Tip(slot, StoneName(view, stone.Skill) + "\n" + StoneWhere(stone, guild, worn)
+                    + "\nYour bonus (level 4): " + (stone.L4Kind.Length > 0 ? PlayerBonusText(stone.L4Kind, stone.L4Value) + ", while equipped" : "not earned yet")
+                    + "\nGuild bonus (level 5): " + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) + ", while in the tablet" : "not earned yet"));
             StyleBoxFlat look = SlotLook(view, stone.Skill, size, picked);
             foreach (string state in new[] { "normal", "hover", "pressed", "focus" }) slot.AddThemeStyleboxOverride(state, look);
             AddSkillCorner(slot, stone.Skill, size);
@@ -799,9 +799,9 @@ internal sealed partial class GuildWindow
                 ? Small("Unequip", "TexturedButton8x", () => raid.Equip(game, null))
                 : Small("Equip", "TexturedActionButtonGreen8x", () => raid.Equip(game, shownId)));
             Button place = Small("To tablet", "TexturedButton8x", () => raid.SetTablet(guild.Id, shownId, true));
-            place.TooltipText = shown.L5Id.Length > 0
+            Tip(place, shown.L5Id.Length > 0
                 ? "Put it in this guild's tablet: its guild bonus then counts for everyone, and it gives you nothing while it is there."
-                : "This stone has no guild bonus yet, so it would add nothing to the tablet.";
+                : "This stone has no guild bonus yet, so it would add nothing to the tablet.");
             row.Add(place);
             Button destroy = Confirm("Destroy", "TexturedButtonCancel8x", () =>
             {
@@ -864,7 +864,8 @@ internal sealed partial class GuildWindow
                 RaidStone? stone = index < view.Tablet.Count ? view.Tablet[index] : null;
                 if (stone == null)
                 {
-                    var empty = new Panel { CustomMinimumSize = new Vector2(size, size), TooltipText = "Empty slot" };
+                    var empty = new Panel { CustomMinimumSize = new Vector2(size, size) };
+                    Tip(empty, "Empty slot");
                     empty.AddThemeStyleboxOverride("panel", Round(new Color(0, 0, 0, 0.35f), new Color(0.35f, 0.3f, 0.22f), size / 2, 1));
                     row.AddChild(empty);
                     continue;
@@ -879,9 +880,9 @@ internal sealed partial class GuildWindow
                     IconAlignment = HorizontalAlignment.Center,
                     FocusMode = Control.FocusModeEnum.None,
                     MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-                    TooltipText = StoneName(view, stone.Skill) + "\nFrom " + stone.OwnerName + "\n"
-                        + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) : "No guild bonus yet"),
                 };
+                Tip(slot, StoneName(view, stone.Skill) + "\nFrom " + stone.OwnerName + "\n"
+                        + (stone.L5Id.Length > 0 ? BonusText(view, stone.L5Id, stone.L5Value) : "No guild bonus yet"));
                 // Ringed in its gem's colour; the one picked gets a wide white ring, and a stone without a
                 // guild bonus (it gives the guild nothing yet) is shown faded.
                 StyleBoxFlat look = SlotLook(view, stone.Skill, size, picked);
@@ -933,7 +934,7 @@ internal sealed partial class GuildWindow
                 _tabletStone = null;
                 raid.SetTablet(guild.Id, id, false);
             });
-            take.TooltipText = mine ? "Back to you." : "Back to its owner.";
+            Tip(take, mine ? "Back to you." : "Back to its owner.");
             line.Add(take);
         }
         _page.AddChild(Row(line.ToArray()));
@@ -998,7 +999,7 @@ internal sealed partial class GuildWindow
             if (fight.MaxHp > 0)
             {
                 head.AddChild(Short("Boss right now: " + fight.MaxHp.ToString("N0") + " health, combat level " + fight.BossLevel
-                    + ". Hover its picture for more."));
+                    + "."));
             }
         }
         else
@@ -1015,8 +1016,16 @@ internal sealed partial class GuildWindow
         TextureRect picture = IconRect(boss?.Sprite, 96);
         picture.MouseFilter = Control.MouseFilterEnum.Stop;
         picture.MouseDefaultCursorShape = Control.CursorShape.Help;
-        picture.TooltipText = BossTip(fight, view, boss, bossName, waiting);
+        string bossTip = BossTip(fight, view, boss, bossName, waiting);
+        Tip(picture, bossTip);
         _page.AddChild(Row(picture, head));
+        // In the waiting area the page has the room, and it is redrawn every few seconds, which would close
+        // a hover box: the boss's details are written out here instead of only shown on hover.
+        if (waiting && fight.MaxHp > 0)
+        {
+            int firstLine = bossTip.IndexOf('\n');
+            if (firstLine >= 0) _page.AddChild(Hint(bossTip.Substring(firstLine + 1).Replace("\n\n", "\n")));
+        }
 
         var boxes = new GridContainer { Columns = 3, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         boxes.AddThemeConstantOverride("h_separation", 8);
@@ -1042,11 +1051,11 @@ internal sealed partial class GuildWindow
             int here = fight.Fighters.Count;
             Button invite = Action("Send Raid Request", "TexturedButton8x", raid.Invite);
             invite.CustomMinimumSize = new Vector2(190, 36);
-            invite.TooltipText = "Asks every guild mate who is online to join. They see it within about a minute.";
+            Tip(invite, "Asks every guild mate who is online to join. They see it within about a minute.");
             Button start = Action("Start the raid", "TexturedActionButtonGreen8x", raid.Start);
             start.CustomMinimumSize = new Vector2(170, 36);
             start.Disabled = !leader || here < view.MinParty;
-            start.TooltipText = !leader ? "Only the player who opened the raid can start it." : here < view.MinParty ? "A raid needs at least " + view.MinParty + " players." : "";
+            Tip(start, !leader ? "Only the player who opened the raid can start it." : here < view.MinParty ? "A raid needs at least " + view.MinParty + " players." : "");
             Button leave = Action("Leave", "TexturedButtonCancel8x", () => raid.Leave());
             leave.CustomMinimumSize = new Vector2(110, 36);
             _page.AddChild(Row(invite, start, leave));
@@ -1106,13 +1115,13 @@ internal sealed partial class GuildWindow
         // The colour they picked under "My look", as everywhere else their name shows.
         if (down) name.Modulate = s_dim;
         else Looks.Tint(name, Looks.ColorOf(_service, _service.MemberById(fighter.Id)));
-        box.TooltipText = FighterTip(fighter, me, leader, waiting, view, fight);
+        Tip(box, FighterTip(fighter, me, leader, waiting, view, fight));
         box.MouseDefaultCursorShape = Control.CursorShape.Help;
         var top = new List<Control>();
         if (down)
         {
             TextureRect skull = IconRect(Icons.Skull, 26);
-            skull.TooltipText = fighter.Left ? "Left the raid" : "Fallen";
+            Tip(skull, fighter.Left ? "Left the raid" : "Fallen");
             skull.MouseFilter = Control.MouseFilterEnum.Stop;
             top.Add(skull);
         }
