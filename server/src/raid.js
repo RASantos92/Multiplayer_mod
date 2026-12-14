@@ -18,6 +18,7 @@
 import { ObjectId } from 'mongodb';
 import { HttpError } from './app.js';
 import { featureOff, featureOffError } from './features.js';
+import { tierBlocks, tierOffError } from './tiers.js';
 import {
   BONUS_CAP, GUILD_BONUSES, LEVELS, PLAYER_BONUS, STONES, STONE_BY_SKILL, levelGoldBonus, raidBonusOf, raidLevel, resourceFor, weekOf, weeklyBonus,
 } from './raidData.js';
@@ -91,6 +92,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
     const ctx = await guildCtx(idParam, me);
     requireRank(ctx, 'owner', 'officer', 'member');
     if (!evenIfOff && featureOff(ctx.guild, 'raids')) throw featureOffError('raids');
+    if (!evenIfOff && tierBlocks(ctx.tier, 'raids')) throw tierOffError('raids');
     return ctx;
   }
 
@@ -164,10 +166,24 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
 
   const fightersOf = (fight) => Object.entries(fight.f ?? {}).map(([id, f]) => ({ id, ...f }));
 
+  /**
+   * The boss for a party: health for about the level's planned time against everyone's damage together,
+   * and a combat level that follows the party's average.
+   */
+  function sizeBoss(L, party) {
+    if (!party.length) return { maxHp: 0, bossLevel: 0 };
+    return {
+      maxHp: Math.max(1, Math.min(R.maxDamage, Math.round(party.reduce((sum, f) => sum + f.cap, 0) * L.seconds * L.mult))),
+      bossLevel: Math.max(1, Math.round((party.reduce((sum, f) => sum + f.level, 0) / party.length) * L.mult)),
+    };
+  }
+
   function fightOut(fight, me, cleared) {
     const L = LEVEL.get(fight.level);
     const fighters = fightersOf(fight);
     const mine = fight.f?.[me];
+    // In the waiting area: the boss as it would be if the raid started with everyone who is here now.
+    const size = fight.state === 'waiting' ? sizeBoss(L, fighters.filter((f) => !f.left)) : { maxHp: fight.maxHp ?? 0, bossLevel: fight.bossLevel ?? 0 };
     return {
       id: String(fight._id),
       guildId: String(fight.guildId),
@@ -175,10 +191,10 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       state: fight.state,
       leaderId: fight.leaderId,
       boss: fight.boss,
-      bossLevel: fight.bossLevel ?? 0,
+      bossLevel: size.bossLevel,
       mult: L.mult,
-      hp: Math.max(0, fight.hp ?? 0),
-      maxHp: fight.maxHp ?? 0,
+      hp: fight.state === 'waiting' ? size.maxHp : Math.max(0, fight.hp ?? 0),
+      maxHp: size.maxHp,
       // How much of a fighter's damage counts: the guild's raid damage bonus is already in it.
       damage: fight.damage ?? 1,
       startedAt: ms(fight.startedAt),
@@ -342,7 +358,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const w = weekOf(guild, t);
       return {
         rev: guild.raidRev ?? 0,
-        ...(featureOff(guild, 'raids') ? { off: true } : {}),
+        ...(featureOff(guild, 'raids') || tierBlocks(ctx.tier, 'raids') ? { off: true } : {}),
         unlocked: guild.raidUnlocked === true,
         level: lv.level,
         xp: lv.have,
@@ -491,8 +507,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const guild = await store.startRaidEpoch(ctx.gid, date(t));
       const w = weekOf(guild, t);
       const damage = 1 + raidBonusOf(guild, 'raidDamage') / 100;
-      const maxHp = Math.max(1, Math.min(R.maxDamage, Math.round(here.reduce((sum, f) => sum + f.cap, 0) * L.seconds * L.mult)));
-      const bossLevel = Math.max(1, Math.round((here.reduce((sum, f) => sum + f.level, 0) / here.length) * L.mult));
+      const { maxHp, bossLevel } = sizeBoss(L, here);
       const set = { state: 'fighting', startedAt: date(t), maxHp, hp: maxHp, bossLevel, damage, week: w.week, weekEnd: w.end, invited: [], players: here.map((f) => f.id), expireAt: date(t + R.keepMs) };
       const unset = {};
       for (const f of fightersOf(fight)) {

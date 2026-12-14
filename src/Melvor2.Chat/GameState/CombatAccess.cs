@@ -35,6 +35,19 @@ internal static class CombatAccess
         return period.Damage.Total / (period.Damage.RecordedCount * period.SamplePeriod) * 1000.0;
     }
 
+    /// <summary>
+    /// My damage per second as my gear and stats give it, with nothing fought: the average of my smallest and
+    /// largest hit (the figures on the game's stats panel, which follow equipment, levels and modifiers) over
+    /// my attack interval, as if every attack lands. 0 when the game's figures cannot be read.
+    /// </summary>
+    public static double GearDps(CombatEntity combat)
+    {
+        (int min, int max) = HitRange(combat);
+        if (max <= 0) return 0;
+        double interval = Math.Clamp(combat.Player.Stats.AttackInterval.Value, 250, 60000);
+        return (min + max) / 2.0 / interval * 1000.0;
+    }
+
     public static CombatInfo Read(CombatEntity combat)
     {
         (int min, int max) = HitRange(combat);

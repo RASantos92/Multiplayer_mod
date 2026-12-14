@@ -63,6 +63,41 @@ internal static class Icons
     public static Texture2D? Game(string path) =>
         ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
 
+    private static readonly Dictionary<string, Texture2D?> s_art = new();
+
+    /// <summary>
+    /// A picture shipped inside the mod's DLL (a PNG in the project's Assets folder), or null when the mod was
+    /// built without it or it cannot be read. Callers draw a plain shape instead.
+    /// </summary>
+    public static Texture2D? Art(string fileName)
+    {
+        if (s_art.TryGetValue(fileName, out Texture2D? known)) return known;
+        Texture2D? made = null;
+        try
+        {
+            System.Reflection.Assembly mod = typeof(Icons).Assembly;
+            string? name = mod.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith("." + fileName, StringComparison.OrdinalIgnoreCase));
+            using Stream? stream = name == null ? null : mod.GetManifestResourceStream(name);
+            if (stream != null)
+            {
+                using var bytes = new MemoryStream();
+                stream.CopyTo(bytes);
+                var image = new Image();
+                if (image.LoadPngFromBuffer(bytes.ToArray()) == Error.Ok)
+                {
+                    image.GenerateMipmaps(); // Shown much smaller than it is drawn.
+                    made = ImageTexture.CreateFromImage(image);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log("Mod picture " + fileName + " not available: " + e.Message);
+        }
+        s_art[fileName] = made;
+        return made;
+    }
+
     private static Texture2D FromSvg(string svg)
     {
         var image = new Image();

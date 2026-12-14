@@ -186,6 +186,8 @@ test('a raid: waiting area, at least two players, the server holds the boss and 
   const { fight } = await ok(a, 'POST', `${p.r}/fights`, { level: 1, boss: BOSS, ...entry(a) });
   const path = `${p.r}/fights/${fight.id}`;
   assert.equal(fight.state, 'waiting');
+  // The waiting area shows the boss as it would be for whoever is here: one fighter so far.
+  assert.deepEqual([fight.maxHp, fight.hp, fight.bossLevel], [100 * 90, 100 * 90, 50]);
   await fails(409, 'already_raiding', a, 'POST', `${p.r}/fights`, { level: 2, boss: BOSS, ...entry(a) });
   await fails(409, 'raid_too_small', a, 'POST', `${path}/start`);
   await fails(403, 'not_member', outsider, 'POST', `${path}/join`, entry(a));
@@ -197,7 +199,8 @@ test('a raid: waiting area, at least two players, the server holds the boss and 
   const seen = (await ok(b, 'POST', '/sync', {})).guilds[0].raid.fights;
   assert.deepEqual(seen.map((f) => [f.level, f.state, f.leader, f.boss, f.players, f.invited, f.mine]), [[1, 'waiting', 'Raider1', 'Savage Dire Wolf', 1, true, false]]);
 
-  await ok(b, 'POST', `${path}/join`, entry(b));
+  const joined = (await ok(b, 'POST', `${path}/join`, entry(b))).fight;
+  assert.deepEqual([joined.state, joined.maxHp, joined.bossLevel], ['waiting', 2 * 100 * 90, 50]);
   await fails(403, 'forbidden', b, 'POST', `${path}/start`);
   const started = (await ok(a, 'POST', `${path}/start`)).fight;
   assert.equal(started.state, 'fighting');

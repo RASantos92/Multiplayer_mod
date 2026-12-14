@@ -9,6 +9,7 @@
 import { ObjectId } from 'mongodb';
 import { HttpError } from './app.js';
 import { featureOff, featureOffError } from './features.js';
+import { tierBlocks, tierOffError } from './tiers.js';
 
 export const MARKET_LIMITS = {
   maxListingsPerSeller: 20, // open listings per player per guild
@@ -127,6 +128,7 @@ export function createMarket({ store, now, guildCtx, requireRank, limits = {} })
     const ctx = await guildCtx(idParam, me);
     requireRank(ctx, 'owner', 'officer', 'member');
     if (!evenIfOff && featureOff(ctx.guild, 'market')) throw featureOffError('market');
+    if (!evenIfOff && tierBlocks(ctx.tier, 'market')) throw tierOffError('market');
     return ctx;
   }
 
@@ -150,7 +152,7 @@ export function createMarket({ store, now, guildCtx, requireRank, limits = {} })
       await sweep();
       const rules = { minPercent: M.minPercent, maxPercent: M.maxPercent, maxListings: M.maxListingsPerSeller };
       // An empty marketplace, not an error: a game from before the switches then just shows nothing.
-      if (featureOff(ctx.guild, 'market')) return { rev: ctx.guild.marketRev ?? 0, off: true, listings: [], offers: [], rules };
+      if (featureOff(ctx.guild, 'market') || tierBlocks(ctx.tier, 'market')) return { rev: ctx.guild.marketRev ?? 0, off: true, listings: [], offers: [], rules };
       const [listings, offers] = await Promise.all([store.listListings(ctx.gid), store.offersFor(ctx.gid, me, date())]);
       return {
         rev: ctx.guild.marketRev ?? 0,

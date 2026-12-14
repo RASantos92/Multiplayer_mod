@@ -139,6 +139,30 @@ export function createStore(db) {
         [{ $set: { featuresOff: { $setUnion: [{ $setDifference: [{ $ifNull: ['$featuresOff', []] }, { $literal: on }] }, { $literal: off }] } } }],
         { returnDocument: 'after' },
       ),
+    // ---- custom tiers (see tiers.js) ----
+    /** Adds a tier unless the guild already has `max` or one with that name. Returns the guild afterwards, or null. */
+    addTier: (id, tier, max) =>
+      guilds.findOneAndUpdate(
+        { _id: id, 'tiers.nameLower': { $ne: tier.nameLower }, $expr: { $lt: [{ $size: { $ifNull: ['$tiers', []] } }, max] } },
+        { $push: { tiers: tier } },
+        { returnDocument: 'after' },
+      ),
+    /**
+     * Changes a tier's name and/or its list of features that are off (`set`: { name, nameLower, off }).
+     * Returns the guild afterwards, or null if the tier is gone or another tier has that name.
+     */
+    updateTier(id, tierId, set) {
+      const filter = { _id: id, tiers: { $elemMatch: { id: tierId } } };
+      if (set.nameLower !== undefined) filter.$nor = [{ tiers: { $elemMatch: { nameLower: set.nameLower, id: { $ne: tierId } } } }];
+      const $set = Object.fromEntries(Object.entries(set).map(([k, v]) => [`tiers.$[t].${k}`, v]));
+      return guilds.findOneAndUpdate(filter, { $set }, { arrayFilters: [{ 't.id': tierId }], returnDocument: 'after' });
+    },
+    /** Removes a tier; its members go back to being plain members. Returns the guild afterwards, or null. */
+    async removeTier(id, tierId) {
+      const after = await guilds.findOneAndUpdate({ _id: id, 'tiers.id': tierId }, { $pull: { tiers: { id: tierId } } }, { returnDocument: 'after' });
+      if (after) await members.updateMany({ guildId: id, tier: tierId }, { $unset: { tier: '' } });
+      return after;
+    },
     /** Atomic ownership swap; false if `from` is no longer the owner. */
     async setOwner(id, from, to) {
       const r = await guilds.updateOne({ _id: id, ownerId: from }, { $set: { ownerId: to } });
@@ -165,7 +189,14 @@ export function createStore(db) {
     insertMember: async (doc) => (await tryInsert(members, doc)) !== false,
     countMembers: (guildId) => members.countDocuments({ guildId }),
     countGuildsOf: (playerId) => members.countDocuments({ playerId }),
-    setRank: (guildId, playerId, rank) => members.updateOne({ guildId, playerId }, { $set: { rank } }),
+    /** Only plain members can be in a custom tier (see tiers.js), so any other rank drops it. */
+    setRank: (guildId, playerId, rank) =>
+      members.updateOne({ guildId, playerId }, { $set: { rank }, ...(rank === 'member' ? {} : { $unset: { tier: '' } }) }),
+    /** Puts a plain member into a tier, or with null takes them out. False if they are not a plain member. */
+    async setTier(guildId, playerId, tierId) {
+      const r = await members.updateOne({ guildId, playerId, rank: 'member' }, tierId ? { $set: { tier: tierId } } : { $unset: { tier: '' } });
+      return r.matchedCount === 1;
+    },
     async deleteMember(guildId, playerId) {
       const r = await members.deleteOne({ guildId, playerId });
       return r.deletedCount === 1;
@@ -187,7 +218,7 @@ export function createStore(db) {
         .aggregate([
           { $match: { guildId: { $in: guildIds } } },
           { $lookup: { from: 'players', localField: 'playerId', foreignField: '_id', as: 'p' } },
-          { $project: { guildId: 1, playerId: 1, rank: 1, joinedAt: 1, 'p.name': 1, 'p.lastSeen': 1, 'p.status': 1, 'p.look': 1 } },
+          { $project: { guildId: 1, playerId: 1, rank: 1, tier: 1, joinedAt: 1, 'p.name': 1, 'p.lastSeen': 1, 'p.status': 1, 'p.look': 1 } },
         ])
         .toArray();
       return rows.map(({ p, ...m }) => ({

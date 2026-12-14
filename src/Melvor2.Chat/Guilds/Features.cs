@@ -62,6 +62,10 @@ internal static class Features
             "Off: guild mates are shown without the portrait and name colour they picked. They still see yours."),
     };
 
+    /// <summary>The features that belong to a guild: what its owner can switch off, and what a custom tier can lack.</summary>
+    public static readonly IReadOnlyList<Feature> GuildWide =
+        All.Where(f => f.Id is Grounds or Market or PartyXp or PartyCombat or Raids).ToList();
+
     /// <summary>The switch for one piece of a feature, for example one Guild Grounds location.</summary>
     public static string Part(string feature, string part) => feature + ":" + part;
 }

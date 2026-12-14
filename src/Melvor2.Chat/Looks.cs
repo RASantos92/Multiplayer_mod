@@ -39,6 +39,26 @@ internal static class Looks
     private static readonly Dictionary<string, Texture2D?> s_cache = new();
     private static List<PortraitChoice>? s_choices;
 
+    /// <summary>
+    /// Portraits the mod brings itself, as pictures inside its DLL (Assets\portrait_Name.png). Their ids have
+    /// the same Namespace:Name shape as the game's, so the server stores them unchanged. A guild mate on a
+    /// version without a picture sees that member without a portrait. Never rename one that has been released.
+    /// </summary>
+    public const string ModNamespace = "Melvor2Guilds:";
+    private static readonly (string Name, string Title)[] s_modPortraits =
+    {
+        ("XmasSanta", "Father Winter"), ("XmasElfArcher", "Elf Archer"), ("XmasSnowmanWizard", "Snowman Wizard"), ("XmasReindeer", "Reindeer"),
+        ("XmasGingerbreadKnight", "Gingerbread Knight"), ("XmasHollyMage", "Holly Mage"), ("XmasNutcracker", "Nutcracker"), ("XmasYeti", "Yeti"),
+        ("XmasMrsClaus", "Mother Winter"), ("XmasIceFairy", "Ice Fairy"), ("XmasPenguin", "Penguin"), ("XmasKrampus", "Krampus"),
+        ("XmasStoryteller", "Storyteller"), ("XmasChristmasTree", "Festive Tree"), ("XmasAngel", "Angel"), ("XmasCatKnight", "Cat Knight"),
+    };
+
+    private static Texture2D? ModPortrait(string id)
+    {
+        string name = id.Substring(ModNamespace.Length);
+        return name.Length > 0 && name.All(char.IsLetterOrDigit) ? Icons.Art("portrait_" + name + ".png") : null;
+    }
+
     /// <summary>False when the player switched other people's portraits and colours off for themselves.</summary>
     public static bool Shown(GuildService guilds) => !guilds.Mine.IsOff(Features.Looks);
 
@@ -99,6 +119,8 @@ internal static class Looks
         {
             ModEntry.Log("Could not list the game's portraits: " + e.Message);
         }
+        // The mod's own portraits, after the game's.
+        foreach ((string name, string title) in s_modPortraits) Add(ModNamespace + name, title, ModPortrait(ModNamespace + name));
         s_choices = list;
         return list;
     }
@@ -111,6 +133,7 @@ internal static class Looks
     {
         if (id.Length == 0) return null;
         if (s_cache.TryGetValue(id, out Texture2D? known)) return known;
+        if (id.StartsWith(ModNamespace, StringComparison.Ordinal)) return s_cache[id] = ModPortrait(id);
         Game? game = ModEntry.CurrentGame();
         if (game == null) return null; // Not cached: ask again once a game is loaded.
         Texture2D? icon = null;
