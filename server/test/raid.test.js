@@ -202,8 +202,11 @@ test('a raid: waiting area, at least two players, the server holds the boss and 
   const joined = (await ok(b, 'POST', `${path}/join`, entry(b))).fight;
   assert.deepEqual([joined.state, joined.maxHp, joined.bossLevel], ['waiting', 2 * 100 * 90, 50]);
   await fails(403, 'forbidden', b, 'POST', `${path}/start`);
-  const started = (await ok(a, 'POST', `${path}/start`)).fight;
+  await fails(400, 'invalid_raid', a, 'POST', `${path}/start`, { boss: { id: 'nope', area: 'MelvorBase:Forest', name: 'X' } });
+  // The leader's game may swap the boss for one the whole party can take on.
+  const started = (await ok(a, 'POST', `${path}/start`, { boss: { id: 'MelvorBase:Wolf', area: 'MelvorBase:Forest', name: 'Wolf' } })).fight;
   assert.equal(started.state, 'fighting');
+  assert.deepEqual(started.boss, { id: 'MelvorBase:Wolf', area: 'MelvorBase:Forest', name: 'Wolf' });
   // Two fighters of 100 damage per second, 90 seconds, level 1 multiplier 1.
   assert.equal(started.maxHp, 2 * 100 * 90);
   assert.equal(started.bossLevel, 50);
@@ -227,7 +230,7 @@ test('a raid: waiting area, at least two players, the server holds the boss and 
 
   for (const who of [a, b]) {
     const claims = await claimsOf(who);
-    assert.deepEqual(claims.map((cl) => [cl.kind, cl.gold, cl.other, cl.reason]), [['raid', 50_000, 'Savage Dire Wolf', 'level1']]);
+    assert.deepEqual(claims.map((cl) => [cl.kind, cl.gold, cl.other, cl.reason]), [['raid', 50_000, 'Wolf', 'level1']]);
     await ok(who, 'POST', `/claims/${claims[0].id}/confirm`);
     assert.equal((await claimsOf(who)).length, 0);
   }

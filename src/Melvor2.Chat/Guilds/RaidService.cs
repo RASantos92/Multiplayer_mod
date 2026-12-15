@@ -513,7 +513,8 @@ internal sealed class RaidService
     public void Open(Game game, string guildId, int level)
     {
         if (Current != null || _entering) return;
-        BossPick? boss = RaidBoss.Pick(game, Random.Shared);
+        CombatEntity? me = CombatAccess.Find(game);
+        BossPick? boss = RaidBoss.Pick(game, Random.Shared, me == null ? 1 : CombatAccess.Level(me));
         if (boss == null)
         {
             Notice?.Invoke("No boss could be picked: your game has no combat areas.");
@@ -585,12 +586,33 @@ internal sealed class RaidService
         });
     }
 
-    /// <summary>The leader starts the fight.</summary>
-    public void Start()
+    /// <summary>
+    /// The leader starts the fight. The boss was picked for the leader alone when the waiting area opened; if
+    /// it is above the weakest fighter now here, another one is picked that the whole party can take on.
+    /// </summary>
+    public void Start(Game game)
     {
         RaidFight? fight = Current;
         if (fight == null || fight.State != "waiting") return;
-        GuildApi.Post($"/guilds/{fight.GuildId}/raid/fights/{fight.Id}/start", "{}", result =>
+        string body = "{}";
+        long weakest = fight.Fighters.Where(f => f.Level > 0).Select(f => f.Level).DefaultIfEmpty(1).Min();
+        int bossLevel = RaidBoss.LevelOf(game, fight.BossId, fight.BossArea);
+        if (bossLevel == 0 || bossLevel > weakest)
+        {
+            BossPick? boss = RaidBoss.Pick(game, Random.Shared, weakest);
+            if (boss != null)
+            {
+                body = Json.Obj(w =>
+                {
+                    w.WriteStartObject("boss");
+                    w.WriteString("id", boss.EnemyId);
+                    w.WriteString("area", boss.AreaId);
+                    w.WriteString("name", boss.Name);
+                    w.WriteEndObject();
+                });
+            }
+        }
+        GuildApi.Post($"/guilds/{fight.GuildId}/raid/fights/{fight.Id}/start", body, result =>
         {
             if (result.Ok && result.Body.Child("fight") is JsonElement started && Current?.Id == fight.Id)
             {

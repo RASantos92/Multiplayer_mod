@@ -57,18 +57,38 @@ internal sealed class RaidBoss
     /// <summary>My character died in this raid. It stays true: the dead stay and watch.</summary>
     public bool Dead { get; private set; }
 
-    /// <summary>The monster with the highest combat level of a random combat area, or null if there is none.</summary>
-    public static BossPick? Pick(Game game, Random random)
+    /// <summary>
+    /// A monster the party can take on: a random one of those whose combat level is at most
+    /// <paramref name="maxLevel"/> (the weakest fighter's) and at least half of the strongest such monster's.
+    /// A monster far above a fighter cannot be hit by them at all. When every monster is above
+    /// <paramref name="maxLevel"/>, the weakest monster is the boss. Null if the game has no monsters.
+    /// </summary>
+    public static BossPick? Pick(Game game, Random random, long maxLevel)
     {
         CombatEntity? combat = CombatAccess.Find(game);
         if (combat == null) return null;
-        List<CombatArea> areas = combat.Areas.ActiveAreas.Keys.OfType<CombatArea>().Where(a => a.Enemies.Count > 0).ToList();
-        if (areas.Count == 0) return null;
-        CombatArea area = areas[random.Next(areas.Count)];
-        Enemy boss = area.Enemies.OrderByDescending(e => e.CombatLevel).First();
-        string name = boss.DisplayName.Message;
-        return new BossPick(boss.Id, area.Id, name.Length > 60 ? name.Substring(0, 60) : name);
+        List<(CombatArea Area, Enemy Enemy, int Level)> all = combat.Areas.ActiveAreas.Keys.OfType<CombatArea>()
+            .SelectMany(a => a.Enemies.Select(e => (Area: a, Enemy: e, Level: e.CombatLevel)))
+            .GroupBy(c => c.Enemy.Id).Select(g => g.First()).ToList();
+        if (all.Count == 0) return null;
+        List<(CombatArea Area, Enemy Enemy, int Level)> fit = all.Where(c => c.Level <= maxLevel).ToList();
+        (CombatArea Area, Enemy Enemy, int Level) pick;
+        if (fit.Count == 0)
+        {
+            pick = all.OrderBy(c => c.Level).First();
+        }
+        else
+        {
+            int top = fit.Max(c => c.Level);
+            List<(CombatArea Area, Enemy Enemy, int Level)> band = fit.Where(c => c.Level * 2 >= top).ToList();
+            pick = band[random.Next(band.Count)];
+        }
+        string name = pick.Enemy.DisplayName.Message;
+        return new BossPick(pick.Enemy.Id, pick.Area.Id, name.Length > 60 ? name.Substring(0, 60) : name);
     }
+
+    /// <summary>The combat level of a monster in this game, or 0 when the game does not have it.</summary>
+    public static int LevelOf(Game game, string enemyId, string areaId) => Locate(game, enemyId, areaId, out _)?.CombatLevel ?? 0;
 
     /// <summary>The boss as this game knows it (for its picture and name), or null.</summary>
     public static Enemy? Find(Game game, string enemyId, string areaId) => Locate(game, enemyId, areaId, out _);
@@ -135,7 +155,8 @@ internal sealed class RaidBoss
             End(game, stopFight: false);
             return "The game could not start the raid fight.";
         }
-        ModEntry.Log("Raid fight started against " + enemyId + (_modified ? "" : " (boss not scaled)"));
+        ModEntry.Log("Raid fight started against " + enemyId + " (monster level " + enemy.CombatLevel + ", my level " + CombatAccess.Level(combat)
+            + ", boss level " + bossLevel + ", health " + serverMaxHp + ")" + (_modified ? "" : " (boss not scaled)"));
         return null;
     }
 
