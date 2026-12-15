@@ -345,6 +345,16 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
     return fight;
   }
 
+  /** The monster a leader's game picked as the boss: game ids, and its name for games that lack it. */
+  function readBoss(b) {
+    if (b === null || typeof b !== 'object' || typeof b.id !== 'string' || !GAME_ID_RE.test(b.id) || b.id.length > 80
+      || typeof b.area !== 'string' || !GAME_ID_RE.test(b.area) || b.area.length > 80
+      || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 60) {
+      throw bad('invalid_raid', 'boss must have id and area (game ids) and a name of at most 60 characters');
+    }
+    return { id: b.id, area: b.area, name: b.name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim() };
+  }
+
   const h = {
     /** Everything the raid screens show for one guild. */
     async view({ me, params }) {
@@ -438,19 +448,14 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const ctx = await memberCtx(params.id, me);
       if (!ctx.guild.raidUnlocked) throw conflict('raids_locked', 'This guild has to create its first Raid Stone before it can raid');
       if (!LEVEL.has(body.level)) throw bad('invalid_raid', 'level must be 1 to 5');
-      const b = body.boss;
-      if (b === null || typeof b !== 'object' || typeof b.id !== 'string' || !GAME_ID_RE.test(b.id) || b.id.length > 80
-        || typeof b.area !== 'string' || !GAME_ID_RE.test(b.area) || b.area.length > 80
-        || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 60) {
-        throw bad('invalid_raid', 'boss must have id and area (game ids) and a name of at most 60 characters');
-      }
+      const boss = readBoss(body.boss);
       const t = now();
       const fighter = await fighterDoc(player, body, t);
       const cleared = await store.clearedLevels(me, date(t));
       fighter.helper = cleared.includes(body.level);
       const doc = {
         guildId: ctx.gid, level: body.level, state: 'waiting', leaderId: me,
-        boss: { id: b.id, area: b.area, name: b.name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim() },
+        boss,
         players: [me], f: { [me]: fighter }, invited: [], createdAt: date(t), expireAt: date(t + R.lobbyMs),
       };
       doc._id = await store.insertFight(doc);
@@ -494,11 +499,13 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
     },
 
     // The leader starts the fight. The boss is sized here, from what the fighters came in with.
-    async start({ me, params }) {
+    // The leader's game may name another boss here: one the weakest fighter in the party can take on.
+    async start({ me, params, body }) {
       const ctx = await memberCtx(params.id, me);
       const fight = await myFight(params, me);
       if (fight.state !== 'waiting') throw conflict('raid_started', 'That raid has already started');
       if (fight.leaderId !== me) throw new HttpError(403, 'forbidden', 'Only the player who opened the raid can start it');
+      const boss = body?.boss === undefined ? null : readBoss(body.boss);
       const t = now();
       // Someone who closed the game in the waiting area is not taken into the fight.
       const here = fightersOf(fight).filter((f) => t - f.lastAt <= R.gapMs || f.id === me);
@@ -509,6 +516,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const damage = 1 + raidBonusOf(guild, 'raidDamage') / 100;
       const { maxHp, bossLevel } = sizeBoss(L, here);
       const set = { state: 'fighting', startedAt: date(t), maxHp, hp: maxHp, bossLevel, damage, week: w.week, weekEnd: w.end, invited: [], players: here.map((f) => f.id), expireAt: date(t + R.keepMs) };
+      if (boss) set.boss = boss;
       const unset = {};
       for (const f of fightersOf(fight)) {
         if (here.some((x) => x.id === f.id)) set[`f.${f.id}.lastAt`] = t;

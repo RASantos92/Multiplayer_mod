@@ -378,7 +378,7 @@ internal sealed partial class GuildWindow
             "A waiting area nobody uses closes by itself after 10 minutes.");
 
         InfoSection("The fight",
-            "The boss is the strongest monster of a random combat area.",
+            "The boss is a random monster that the weakest fighter in the party can take on: its combat level is never above theirs. It can change when the raid starts, to fit everyone who joined.",
             "When the raid starts, your character stops what it is doing and fights the boss in your own game, with all of your damage.",
             "Everyone's damage comes off one shared health bar, kept by the guild server. Your game reports your damage and health every couple of seconds.",
             "The boss's health is sized for the whole party: about as much as everyone together deals in the level's planned time (see the table below).",
@@ -1052,7 +1052,7 @@ internal sealed partial class GuildWindow
             Button invite = Action("Send Raid Request", "TexturedButton8x", raid.Invite);
             invite.CustomMinimumSize = new Vector2(190, 36);
             Tip(invite, "Asks every guild mate who is online to join. They see it within about a minute.");
-            Button start = Action("Start the raid", "TexturedActionButtonGreen8x", raid.Start);
+            Button start = Action("Start the raid", "TexturedActionButtonGreen8x", () => { Game? now = ModEntry.CurrentGame(); if (now != null) raid.Start(now); });
             start.CustomMinimumSize = new Vector2(170, 36);
             start.Disabled = !leader || here < view.MinParty;
             Tip(start, !leader ? "Only the player who opened the raid can start it." : here < view.MinParty ? "A raid needs at least " + view.MinParty + " players." : "");
