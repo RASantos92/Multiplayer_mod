@@ -537,7 +537,12 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       }
       if (fight.state === 'fighting') {
         const f = fight.f[me];
-        if (!f.left && t - f.lastAt <= R.gapMs) {
+        if (!f.left && t - f.lastAt <= R.gapMs && body.dmg === undefined && body.hp === undefined && body.maxHp === undefined) {
+          // "I am still here" with no figures: a game that was in the waiting area and has not heard yet that
+          // the leader started. It learns it from this reply, and its next report carries figures.
+          fight = (await store.fightUpdate({ _id: fight._id, state: 'fighting', [`f.${me}.lastAt`]: f.lastAt }, { $set: { [`f.${me}.lastAt`]: t } }))
+            ?? (await store.getFight(fight._id)) ?? fight;
+        } else if (!f.left && t - f.lastAt <= R.gapMs) {
           if (!isInt(body.dmg, 0, R.maxDamage)) throw bad('invalid_raid', 'dmg must be a whole number, 0 or more');
           if (!isInt(body.hp, 0, R.maxHp) || !isInt(body.maxHp, 1, R.maxHp)) throw bad('invalid_raid', 'hp and maxHp must be whole numbers');
           const allowed = Math.ceil(f.cap * (fight.damage ?? 1) * ((t - f.lastAt) / 1000) * R.slack);

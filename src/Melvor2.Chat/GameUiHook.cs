@@ -32,7 +32,7 @@ internal sealed class GameUiHook
     private double _raidAskLeft;
 
     /// <summary>
-    /// A guild mate asks me to join their raid: a small window at the top of the screen with a button that
+    /// A guild mate asks me to join their raid: a small window in the middle of the screen with a button that
     /// goes to the waiting area (or to the Raid Stone screen when I have no stone equipped). It goes away by
     /// itself after a minute and a half. Returns false when there is no game screen to show it on.
     /// </summary>
@@ -80,11 +80,16 @@ internal sealed class GameUiHook
         rows.AddChild(buttons);
         panel.AddChild(rows);
 
-        view.AddChild(panel);
-        panel.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
-        panel.GrowHorizontal = Control.GrowDirection.Both;
-        panel.OffsetTop = 96;
-        _raidAsk = panel;
+        // In the middle of the screen, laid out the way the guild window is: a layer over the whole game view
+        // with a centring container in it. The layer lets clicks beside the request through to the game.
+        var layer = new PanelContainer { Name = "Melvor2RaidRequestLayer", ZIndex = 4, MouseFilter = Control.MouseFilterEnum.Ignore };
+        layer.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        layer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var center = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        layer.AddChild(center);
+        center.AddChild(panel);
+        view.AddChild(layer);
+        _raidAsk = layer;
         _raidAskLeft = 90;
         return true;
     }
