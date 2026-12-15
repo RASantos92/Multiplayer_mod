@@ -209,6 +209,10 @@ test('a raid: waiting area, at least two players, the server holds the boss and 
   assert.equal(started.bossLevel, 50);
   await fails(409, 'raid_started', c, 'POST', `${path}/join`, entry(c));
   await fails(403, 'not_in_raid', c, 'POST', `${path}/tick`, { dmg: 0, hp: 1, maxHp: 1 });
+  // A game still showing the waiting area reports without figures: that is how it hears the fight started.
+  const heard = (await ok(b, 'POST', `${path}/tick`, {})).fight;
+  assert.equal(heard.state, 'fighting');
+  assert.deepEqual(heard.fighters.map((f) => [f.name, f.left]), [['Raider1', false], ['Raider2', false]]);
 
   clock += 2000;
   const one = (await ok(a, 'POST', `${path}/tick`, { dmg: 200, hp: 480, maxHp: 500 })).fight;
