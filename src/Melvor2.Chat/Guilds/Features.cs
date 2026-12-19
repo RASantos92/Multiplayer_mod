@@ -25,6 +25,7 @@ internal static class Features
 {
     public const string Grounds = "grounds";
     public const string Market = "market";
+    public const string Storage = "storage";
     public const string PartyXp = "partyXp";
     public const string PartyCombat = "partyCombat";
     public const string Raids = "raids";
@@ -43,6 +44,9 @@ internal static class Features
             "Off: the Marketplace tab and the bank's \"Sell on guild market\" button are hidden. Anything already "
             + "on its way to you (returned items, gold from a sale) still arrives, and listings you made stay up "
             + "until you switch this back on and take them down."),
+        new Feature(Storage, "Shared Storage",
+            "Off: the Storage tab is hidden. Anything you took out that is still on its way to you arrives, and "
+            + "what you put in stays with the guild."),
         new Feature(PartyXp, "Train together",
             "Off: you do not get bonus XP when a guild mate does the same action as you. They still get theirs."),
         new Feature(PartyCombat, "Fight together",
@@ -64,7 +68,7 @@ internal static class Features
 
     /// <summary>The features that belong to a guild: what its owner can switch off, and what a custom tier can lack.</summary>
     public static readonly IReadOnlyList<Feature> GuildWide =
-        All.Where(f => f.Id is Grounds or Market or PartyXp or PartyCombat or Raids).ToList();
+        All.Where(f => f.Id is Grounds or Market or Storage or PartyXp or PartyCombat or Raids).ToList();
 
     /// <summary>The switch for one piece of a feature, for example one Guild Grounds location.</summary>
     public static string Part(string feature, string part) => feature + ":" + part;

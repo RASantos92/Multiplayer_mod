@@ -11,7 +11,7 @@ namespace Melvor2.Chat;
 /// <summary>Found and called by Melvor2.ModLoader.</summary>
 public static class ModEntry
 {
-    public const string Version = "0.12.3";
+    public const string Version = "0.13.0";
 
     private static SceneTree? s_tree;
     private static ChatPanel? s_panel;
@@ -37,6 +37,7 @@ public static class ModEntry
 
     /// <summary>The guild marketplace (created with the guild service).</summary>
     internal static MarketService? Market { get; private set; }
+    internal static StorageService? Storage { get; private set; }
 
     /// <summary>Guild Grounds: the player's own tasks and the bonuses they earn (created with the guild service).</summary>
     internal static GroundsService? Grounds { get; private set; }
@@ -241,6 +242,8 @@ public static class ModEntry
                     : "Party bonus ended.");
                 Market = new MarketService(s_guilds);
                 Market.Notice += text => s_panel.AddSystemLine("Marketplace: " + text);
+                Storage = new StorageService(s_guilds, Market);
+                Storage.Notice += text => s_panel.AddSystemLine("Shared Storage: " + text);
                 Grounds = new GroundsService(s_guilds);
                 Grounds.Notice += text => s_panel.AddSystemLine("Guild Grounds: " + text);
                 Raids = new RaidService(s_guilds);
@@ -274,6 +277,7 @@ public static class ModEntry
                 s_guilds.SinceInput = s_sinceInput;
                 s_guilds.Active = s_panel.ShowingGuildChannel || (s_hook?.GuildWindowOpen ?? false);
                 s_guilds.Tick(delta);
+                if (s_guilds.Enabled) UpdateCheck.Tick(delta);
                 GameWork(delta);
                 Fight.Frame(CurrentGame(), delta);
                 try
@@ -291,6 +295,7 @@ public static class ModEntry
                     try
                     {
                         Market?.Tick(CurrentGame());
+                        Storage?.Tick(CurrentGame());
                         s_news?.Tick(0.5, CurrentGame(), s_notifier?.Ready ?? false);
                     }
                     catch (Exception e)

@@ -22,7 +22,7 @@ powershell -NoExit -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.
 
 The same line also works if you paste it into Command Prompt or PowerShell. If Windows answers step 3 with "Windows cannot access the specified device, path, or file", it is refusing to start PowerShell from the Run box: open the Start menu, type `PowerShell`, open **Windows PowerShell**, and paste the line there.
 
-That's it. To update the mod later, run the same line again.
+That's it. To update the mod later, run the same line again. The bottom left of the Guild window shows the version you are running; it turns yellow and says so when a newer one is out.
 
 ---
 
@@ -85,7 +85,7 @@ Click a guild mate's fight in the Members tab to fight the same enemy or dungeon
 The owner and officers can make up to 3 tiers of their own for members, for example Recruit, Veteran or Trader, and choose which guild features each tier can use.
 
 1. Open the **Owner** tab (officers: **Manage**) and click **Tiers**. Type a name (2 to 16 letters, numbers, spaces, - and _) and click **Add tier**.
-2. Untick what the tier may not use: Guild Grounds, Marketplace, Train together, Fight together, Guild Raids. A new tier starts with everything ticked.
+2. Untick what the tier may not use: Guild Grounds, Marketplace, Shared Storage, Train together, Fight together, Guild Raids. A new tier starts with everything ticked.
 3. Click **People** on the same tab and, in the **Members** list, pick the tier in the box beside a member's name. **Member** means no tier.
 
 - A member in a tier is shown with the tier's name where it would say Member. They can see their tier and what it leaves out on the Members tab.
@@ -127,6 +127,31 @@ Good to know:
 - Leaving a guild cancels your listings there; the items still come back to you.
 - **Delete my guild data** is refused while you have listings or anything waiting to be collected, so nothing gets lost.
 - Everyone trading needs version 0.5.0 or newer.
+
+**Shared Storage**
+
+The **Storage** tab in the Guild window holds items and gold for the whole guild, in three buildings. Each opens when the guild reaches a guild level (the guild raid level, which grows with every raid its members are rewarded for).
+
+| Building | Opens at guild level | Takes |
+| --- | --- | --- |
+| Granary | 5 | Food |
+| Armory | 10 | Weapons, armor and other gear you can equip |
+| Treasury | 15 | Rings, amulets and gold |
+
+- **Look inside:** click a building's card. It is highlighted and its contents show underneath. A locked card says which level opens it.
+- **Put in:** click **Put items in**, pick an item from your bank and choose how many. Only items that belong in that building are listed. In the Treasury, **Put gold in** does the same for gold.
+- **Take out:** click **Take** next to an item (or **Take gold out**) and choose how many. It reaches your bank within a second or two.
+- **What you put in belongs to the guild.** Any member allowed to use Shared Storage can take it out, and you cannot undo a deposit except by taking it out again.
+- **Who can use it:** every member, unless the owner switched Shared Storage off under **Owner > Features**, or a member's tier has it unticked under **Owner > Tiers**.
+- **Recent activity** at the bottom of the tab lists who put in and took out what in the last 30 days.
+
+Good to know:
+
+- Locked bank items and gear you are wearing cannot be put in.
+- A building holds up to 200 different items.
+- If your bank is full, what you took out waits on the server until there is room.
+- Disbanding a guild destroys what is in its storage. Empty it first.
+- Needs version 0.13.0 or newer.
 
 **Guild Grounds**
 
@@ -233,7 +258,7 @@ If you want to talk about the mod with other players or report a bug, click **Jo
 
 **Switching features off**
 
-Guild Grounds, the Marketplace, Guild Raids, the bonus XP for training together and the shared damage for fighting together are all optional.
+Guild Grounds, the Marketplace, Shared Storage, Guild Raids, the bonus XP for training together and the shared damage for fighting together are all optional.
 
 - **For yourself:** click **My features** at the bottom left of the Guild window and untick what you do not want. A feature you switch off is hidden and stops touching your game: with Guild Grounds off you get no bonuses and nothing you do is counted. It is saved on this PC, your guild mates are not affected, and you can switch it back on at any time.
 - **For a whole guild (owner only):** open the **Owner** tab and click **Features**. Untick a feature and it is off for every member. Under Guild Grounds you can also switch off single locations.
@@ -334,6 +359,7 @@ It prints how the game is started, which mod files are there, the mod's lines an
 - **It does not touch your account.** The mod does not use the game's cloud login and does not read or send your save.
 - **Guilds are opt-in.** Nothing goes to the guild server until you click **Enable Guilds**.
 - **Guild Grounds change your character.** Donated items are removed from your bank for good, and locations the guild finishes give small real bonuses (combat stats, Fishing and Ranching speed) while the game is open.
+- **Shared Storage gives items and gold away.** What you put in belongs to the guild, and the same warning about rolled-back saves as for the marketplace applies.
 - **The marketplace moves real items and gold.** A trade cannot be undone by the mod. If a save is rolled back after a trade (an old backup, or the cloud save replacing the local one), items or gold can end up duplicated or lost; the mod cannot detect that. Trade with people you trust.
 - **The party bonus is real XP, and shared fights give real loot.** The bonuses themselves are temporary and never written to your save, but the extra XP, kills and loot you earn with them stay on your character like any other.
 - **It is easy to undo.** The mod does not change the game's own files; the uninstall line removes what it added.
@@ -363,8 +389,11 @@ Once you click **Enable Guilds**, the mod sends:
 - the portrait and name colour you pick under **My look**, if you pick any: which of the game's portraits and which colour, not a picture
 - while you are fighting: your health, damage per second, combat level, attack speed and chance to hit
 - your marketplace listings and offers: the item, quantity and price
+- for Shared Storage: the items and gold you put in and take out; guild mates can see who put in and took out what
 - for Guild Grounds: for the things its tasks ask for, how many you did since the last report (monsters defeated, animals trapped, Agility courses, Thieving targets, and items made, gathered, burned or buried), and the items you donate; guild mates can see how much you contributed to each task
 - for Guild Raids: the Raid Stones you create and where they are; when you enter a raid, your combat level, damage per second, health, the level of your stone's skill and how much gold your character has earned in its lifetime; when you open a raid, the monster your game picked as boss; and during the fight, every couple of seconds, the damage you dealt and your health. The others in the raid see your name, combat level, health and damage, and your guild sees your stones in the Guild Tablet. When the server turns a number down as impossible (too much damage, gold growing too fast), it keeps a record of it for the person running the server. Nobody is banned automatically.
+
+Separately, once guilds are enabled, the mod asks GitHub (where the mod is downloaded from) every few hours for the number of the latest version, to tell you when an update is out. Nothing about you is sent with that request.
 
 It never sends your save, your bank, or anything about your Steam or game account. Other members of your guilds can see your name, portrait and name colour, rank, online status, current action, skill levels, equipped gear and, while you fight, your health and damage.
 
