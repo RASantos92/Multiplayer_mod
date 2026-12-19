@@ -23,6 +23,11 @@ export const FEATURES = [
     text: 'Members sell items to each other. Turning it off returns every listed item to its seller.',
   },
   {
+    id: 'storage',
+    name: 'Shared Storage',
+    text: 'The Granary, Armory and Treasury: items and gold members put in for the whole guild to use. While off, nobody can put in or take out; what is stored is kept.',
+  },
+  {
     id: 'partyXp',
     name: 'Train together',
     text: 'Bonus XP for members doing the same action at the same time.',

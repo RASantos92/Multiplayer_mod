@@ -15,7 +15,8 @@ namespace Melvor2.Chat;
 /// <summary>
 /// The Guild window: a full-screen dimmed backdrop with a framed window in the middle, styled after the game's
 /// Mastery Guild window. Left: your guilds, invites and actions. Right: the selected guild with a Members tab
-/// (everyone), a Manage tab (owner and officers, including the guild's custom tiers) and a Marketplace tab (GuildWindow.Market.cs), or the
+/// (everyone), a Manage tab (owner and officers, including the guild's custom tiers), a Marketplace tab (GuildWindow.Market.cs) and a
+/// Storage tab (GuildWindow.Storage.cs), or the
 /// create / find screens.
 /// Lists are rebuilt from GuildService state whenever it changes.
 /// </summary>
@@ -124,23 +125,26 @@ internal sealed partial class GuildWindow
         _membersButton = TabButton("Members", group);
         _manageButton = TabButton("Manage", group);
         _marketButton = TabButton("Marketplace", group);
+        _storageButton = TabButton("Storage", group);
         _groundsButton = TabButton("Guild Grounds", group);
         _raidsButton = TabButton("Raids", group);
-        _membersButton.Pressed += () => { _manage = false; _market = false; _grounds = false; _raids = false; RebuildPage(); };
-        _manageButton.Pressed += () => { _manage = true; _market = false; _grounds = false; _raids = false; RefreshDetail(); RebuildPage(); };
+        _membersButton.Pressed += () => { _manage = false; _market = false; _grounds = false; _raids = false; _storage = false; RebuildPage(); };
+        _manageButton.Pressed += () => { _manage = true; _market = false; _grounds = false; _raids = false; _storage = false; RefreshDetail(); RebuildPage(); };
         _raidsButton.Pressed += OpenRaidsTab;
         _marketButton.Pressed += OpenMarketTab;
+        _storageButton.Pressed += OpenStorageTab;
         _groundsButton.Pressed += OpenGroundsTab;
         _tabs.AddChild(_membersButton);
         _tabs.AddChild(_manageButton);
         _tabs.AddChild(_marketButton);
+        _tabs.AddChild(_storageButton);
         _tabs.AddChild(_groundsButton);
         _tabs.AddChild(_raidsButton);
         // Spread the tabs evenly across the panel.
-        foreach (Button tab in new[] { _membersButton, _manageButton, _marketButton, _groundsButton, _raidsButton })
+        foreach (Button tab in new[] { _membersButton, _manageButton, _marketButton, _storageButton, _groundsButton, _raidsButton })
         {
             tab.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            tab.CustomMinimumSize = new Vector2(110, 36);
+            tab.CustomMinimumSize = new Vector2(96, 36);
         }
         right.AddChild(_tabs);
 
@@ -163,6 +167,12 @@ internal sealed partial class GuildWindow
             ModEntry.Market.Changed += OnServiceChanged;
             ModEntry.Market.Notice += OnNotice;
         }
+        if (ModEntry.Storage != null)
+        {
+            ModEntry.Storage.Changed += OnServiceChanged;
+            ModEntry.Storage.Notice += OnNotice;
+        }
+        UpdateCheck.Changed += OnServiceChanged;
         if (ModEntry.Grounds != null)
         {
             ModEntry.Grounds.Changed += OnServiceChanged;
@@ -185,6 +195,12 @@ internal sealed partial class GuildWindow
                 ModEntry.Market.Changed -= OnServiceChanged;
                 ModEntry.Market.Notice -= OnNotice;
             }
+            if (ModEntry.Storage != null)
+            {
+                ModEntry.Storage.Changed -= OnServiceChanged;
+                ModEntry.Storage.Notice -= OnNotice;
+            }
+            UpdateCheck.Changed -= OnServiceChanged;
             if (ModEntry.Grounds != null)
             {
                 ModEntry.Grounds.Changed -= OnServiceChanged;
@@ -229,6 +245,7 @@ internal sealed partial class GuildWindow
         _sinceDetail += delta;
         if (_manage && _sinceDetail > 10) RefreshDetail();
         TickMarket(delta);
+        TickStorage(delta);
         TickGrounds(delta);
         TickRaids(delta);
     }
@@ -308,6 +325,7 @@ internal sealed partial class GuildWindow
     {
         Clear(_left);
         Clear(_leftFooter);
+        _leftFooter.AddChild(VersionLine());
 
         if (!_service.Enabled)
         {
@@ -326,6 +344,9 @@ internal sealed partial class GuildWindow
                 "The guild marketplace moves real items and gold: listing an item takes it out of your bank, " +
                 "buying takes your gold and gives you the item, and your listings and offers are visible to your " +
                 "guild mates.\n\n" +
+                "Shared Storage holds items and gold for the whole guild: what you put in leaves your bank and " +
+                "belongs to the guild, any member allowed to use it can take it out, and guild mates can see who " +
+                "put in and took out what.\n\n" +
                 "Guild Grounds are tasks your guild works on together. For the things those tasks ask for, the mod " +
                 "reports how many you did: monsters defeated, animals trapped, courses run, Thieving successes " +
                 "and items you made, gathered, burned or buried, including while the game was closed. Items you donate there leave " +
@@ -338,6 +359,8 @@ internal sealed partial class GuildWindow
                 "Stone takes the gems and ore out of your bank for good, and your stones and their bonuses are " +
                 "visible to your guild. In a raid your character really fights the boss and can die, but the mod " +
                 "switches the game's death penalty off for that fight.\n\n" +
+                "To tell you when a newer version of the mod is out, the mod asks GitHub (where the mod is " +
+                "downloaded from) for the latest version number every few hours. Nothing about you is sent with it.\n\n" +
                 "It does not send your save or anything about your account. You can delete your guild data at any time."));
             if (!update)
             {
@@ -410,6 +433,28 @@ internal sealed partial class GuildWindow
         _leftFooter.AddChild(mine);
         _leftFooter.AddChild(testers);
         _leftFooter.AddChild(Confirm("Delete my guild data", "TexturedButtonCancel8x", _service.DeleteMyData));
+        // The version stays the last line of the column.
+        _leftFooter.MoveChild(_leftFooter.GetChild(0), -1);
+    }
+
+    /// <summary>
+    /// The version of the mod that is running, at the bottom of the left column. It turns yellow and says so
+    /// when a newer version has been published (see UpdateCheck).
+    /// </summary>
+    private static Label VersionLine()
+    {
+        string? newer = UpdateCheck.Newer;
+        Label line = Text(newer == null
+            ? "Mod version " + ModEntry.Version
+            : "Mod version " + ModEntry.Version + ". Version " + newer + " is out: close the game and run the install line again to update.");
+        line.AddThemeFontSizeOverride("font_size", 13);
+        line.HorizontalAlignment = HorizontalAlignment.Center;
+        line.Modulate = newer == null ? new Color(1, 1, 1, 0.6f) : new Color(1f, 0.87f, 0.25f);
+        line.MouseFilter = Control.MouseFilterEnum.Stop;
+        line.TooltipText = newer == null
+            ? "The version of the Guilds and Chat mod you are running."
+            : "To update: close the game and run the install line from the mod's page again. Your guilds are kept.";
+        return line;
     }
 
     private void RebuildPage()
@@ -445,19 +490,23 @@ internal sealed partial class GuildWindow
                 _manageButton.Text = guild.Rank == "owner" ? "Owner" : "Manage";
                 // A tab only shows while its feature is on, for this guild and for me.
                 _marketButton.Visible = _service.FeatureOn(guild.Id, Features.Market);
+                _storageButton.Visible = _service.FeatureOn(guild.Id, Features.Storage);
                 _groundsButton.Visible = _service.FeatureOn(guild.Id, Features.Grounds);
                 // The Raids tab also stays while I am in a raid or have a result to read.
                 _raidsButton.Visible = _service.FeatureOn(guild.Id, Features.Raids) || ModEntry.Raids?.Current != null || ModEntry.Raids?.Result != null;
                 if (!_marketButton.Visible) _market = _selling = false;
                 if (!_groundsButton.Visible) _grounds = false;
+                if (!_storageButton.Visible) _storage = false;
                 if (!_raidsButton.Visible) _raids = false;
-                _membersButton.SetPressedNoSignal(!_manage && !_market && !_grounds && !_raids);
+                _membersButton.SetPressedNoSignal(!_manage && !_market && !_grounds && !_raids && !_storage);
+                _storageButton.SetPressedNoSignal(_storage);
                 _raidsButton.SetPressedNoSignal(_raids);
                 _manageButton.SetPressedNoSignal(_manage);
                 _marketButton.SetPressedNoSignal(_market);
                 _groundsButton.SetPressedNoSignal(_grounds);
                 if (_raids) BuildRaids(guild);
                 else if (_grounds) BuildGrounds(guild);
+                else if (_storage) BuildStorage(guild);
                 else if (_market) BuildMarket(guild);
                 else if (_manage) BuildManage(guild);
                 else BuildMembers(guild);

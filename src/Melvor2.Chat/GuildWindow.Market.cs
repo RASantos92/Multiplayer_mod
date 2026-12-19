@@ -159,6 +159,7 @@ internal sealed partial class GuildWindow
         _manage = false;
         _grounds = false;
         _raids = false;
+        _storage = false;
         _market = true;
         _sinceMarket = 0;
         if (_guildId != null) ModEntry.Market?.Load(_guildId, force: true);

@@ -173,6 +173,9 @@ internal sealed class MarketService
         if (Chest.Count != chest) Changed?.Invoke();
     }
 
+    /// <summary>A claim another part of the mod was just handed (Shared Storage), so it need not wait for the next sync.</summary>
+    public void Take(JsonElement claim) => AddClaim(claim);
+
     private void AddClaim(JsonElement c)
     {
         string id = c.Str("id");
@@ -425,6 +428,19 @@ internal sealed class MarketService
                 // Raid gold goes straight into the bank, so it is never counted as gold earned (see RaidGold).
                 error = BankAccess.Exchange(game, null, 0, null, 0, claim.Gold, 0);
                 done = "Raid reward: " + claim.Gold.ToString("N0") + " gold for defeating " + claim.Other + ".";
+                break;
+            case "storage":
+                // Taken out of the guild's Shared Storage: items, or gold from the Treasury.
+                if (claim.Gold > 0)
+                {
+                    error = BankAccess.Exchange(game, null, 0, null, 0, claim.Gold, 0);
+                    done = "Took " + claim.Gold.ToString("N0") + " gold out of the " + claim.Other + ".";
+                }
+                else
+                {
+                    error = item == null ? "Your game does not have this item." : BankAccess.Exchange(game, item, qty, null, 0, 0, 0);
+                    done = "Took " + qty.ToString("N0") + " " + name + " out of the " + claim.Other + ".";
+                }
                 break;
             case "chest":
                 error = item == null ? "Your game does not have this item." : BankAccess.Exchange(game, item, qty, null, 0, 0, 0);

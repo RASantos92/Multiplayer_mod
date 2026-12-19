@@ -20,8 +20,9 @@ internal sealed class Identity
     /// 2 = adds skill levels, equipped gear, current action ids and the party XP bonus.
     /// 5 = adds Guild Grounds: counts of kills, Agility laps and Thieving, item donations, passive bonuses.
     /// 6 = Guild Grounds are shared by the guild: guild mates see how much each member contributed.
+    /// 8 = adds Shared Storage (items and gold given to the guild, visible to guild mates) and the update check.
     /// </summary>
-    public const int CurrentConsent = 7;
+    public const int CurrentConsent = 8;
 
     public string SteamId { get; }
     public string Key { get; }

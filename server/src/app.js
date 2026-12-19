@@ -7,6 +7,7 @@ import { catalogue, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
 import { createRaid } from './raid.js';
+import { createStorage } from './storage.js';
 import { MAX_TIERS, isTierId, memberOff, newTierId, tierBlocks, tierOf, tierOut, tiersOf, vTierFeatures, vTierName } from './tiers.js';
 
 export const PROTOCOL = 1;
@@ -406,6 +407,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
   const market = createMarket({ store, now, guildCtx, requireRank, limits: limits.market });
   const grounds = createGrounds({ store, now, guildCtx, requireRank, limits: limits.grounds });
   const raid = createRaid({ store, now, guildCtx, requireRank, limits: limits.raid, random });
+  const storage = createStorage({ store, now, guildCtx, requireRank, limits: limits.storage });
 
   // ----- handlers: (ctx) => body | reply(status, body) -----
   // ctx = { me, player, params, query, body, headers, ip }
@@ -574,6 +576,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           name: guild.name,
           rank: rankOf(guild, member),
           marketRev: guild.marketRev ?? 0,
+          storageRev: guild.storageRev ?? 0,
           // What is off for me: the guild's switches plus what my tier lacks.
           off: memberOff(guild, member),
           ...tiersOut(guild, member),
@@ -764,6 +767,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         }
         // Games reload a page when its number moves.
         if (changed.includes('market')) await store.bumpMarket(ctx.gid);
+        if (changed.includes('storage')) await store.bumpStorage(ctx.gid);
         if (changed.some((key) => key === 'grounds' || key.startsWith('grounds:'))) await store.bumpGrounds(ctx.gid);
         // The tablet's bonuses stop and start with raids, and one of them changes the Guild Grounds amounts.
         if (changed.includes('raids')) await Promise.all([store.bumpRaid(ctx.gid), store.bumpGrounds(ctx.gid)]);
@@ -952,7 +956,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
         throw conflict('tier_name_taken', 'This guild already has a tier with that name');
       }
       // Bonuses a tier gains or loses reach its members' games when these numbers move.
-      await Promise.all([store.bumpGrounds(ctx.gid), store.bumpRaid(ctx.gid), store.bumpMarket(ctx.gid)]);
+      await Promise.all([store.bumpGrounds(ctx.gid), store.bumpRaid(ctx.gid), store.bumpMarket(ctx.gid), store.bumpStorage(ctx.gid)]);
       return { tier: tierOut(tiersOf(after).find((t) => t.id === tier.id)), tiers: tiersOf(after).map(tierOut) };
     },
 
@@ -1065,6 +1069,7 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
     ...market.routes,
     ...grounds.routes,
     ...raid.routes,
+    ...storage.routes,
   ].map(([method, pattern, fn, opts]) => ({ method, parts: pattern.split('/'), fn, auth: opts?.auth !== false, bucket: opts?.bucket }));
 
   function match(method, segs) {
