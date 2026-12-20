@@ -1,5 +1,5 @@
 // Guild raid content: Raid Stone recipes, the five raid levels, the guild bonuses a stone can earn and
-// the guild raid level curve. It lives on the server so numbers can be retuned without a new mod release.
+// the guild's weeks. The guild level itself is in guildLevel.js. It lives on the server so numbers can be retuned without a new mod release.
 //
 // Stone ids (`skill`) and bonus ids are stored in the database: never reuse or rename one that has been live.
 import { createHash } from 'node:crypto';
@@ -66,7 +66,7 @@ export const BONUS_CAP = 25;
 // The five raid levels.
 //   pct      gold, as a percentage of the player's lifetime gold earned
 //   floor, ceil  the least and most gold the level ever pays
-//   xp       guild raid XP for each rewarded player
+//   xp       guild XP for each rewarded player
 //   seconds  how long the boss should last against the party's combined damage
 //   mult     how far above the party's average combat level the boss is (level, health and damage)
 //   extra    what the level gives on top of gold
@@ -77,23 +77,6 @@ export const LEVELS = [
   { level: 4, pct: 0.3, floor: 3_000, ceil: 1_500_000, xp: 70, seconds: 180, mult: 1.05, extra: 'player' },
   { level: 5, pct: 0.5, floor: 5_000, ceil: 2_500_000, xp: 120, seconds: 240, mult: 1.1, extra: 'guild' },
 ];
-
-// ---- guild raid level: 1 to 99, like a skill ----
-export const MAX_RAID_LEVEL = 99;
-/** XP needed to go from `level` to the next. */
-export const xpToNext = (level) => 100 + 25 * (level - 1);
-/** `{level, have, need}`: the level total XP gives, the XP into it, and the XP it takes (0 at the top). */
-export function raidLevel(xp) {
-  let level = 1;
-  let have = Math.max(0, Math.floor(xp ?? 0));
-  while (level < MAX_RAID_LEVEL && have >= xpToNext(level)) {
-    have -= xpToNext(level);
-    level++;
-  }
-  return { level, have, need: level >= MAX_RAID_LEVEL ? 0 : xpToNext(level) };
-}
-/** Every 5 guild raid levels add 1% to the gold a raid pays. In percent. */
-export const levelGoldBonus = (level) => Math.floor(level / 5);
 
 // ---- weeks ----
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;

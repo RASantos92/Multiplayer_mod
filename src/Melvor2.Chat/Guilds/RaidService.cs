@@ -53,6 +53,9 @@ internal sealed class RaidView
     public int TabletSlots = 50;
     public long PlayerBonus = 5;
     public long BonusCap = 25;
+    public long TogetherXp;
+    public long TogetherMinutes;
+    public long TogetherMates = 1;
     public List<RaidLevel> Levels = new();
     public List<RaidRecipe> Recipes = new();
     public List<RaidBonusKind> BonusList = new();
@@ -215,6 +218,9 @@ internal sealed class RaidService
                 view.TabletSlots = (int)Math.Clamp(rules.Long("tabletSlots", 50), 1, 200);
                 view.PlayerBonus = rules.Long("playerBonus", 5);
                 view.BonusCap = rules.Long("bonusCap", 25);
+                view.TogetherXp = rules.Long("togetherXp");
+                view.TogetherMinutes = rules.Long("togetherMinutes");
+                view.TogetherMates = Math.Max(1, rules.Long("togetherMates", 1));
                 view.Levels = rules.Items("levels").Select(l => new RaidLevel((int)l.Long("level"), Number(l, "pct"), l.Long("floor"), l.Long("ceil"),
                     l.Long("xp"), l.Long("seconds"), Number(l, "mult", 1), l.Str("extra"))).ToList();
             }

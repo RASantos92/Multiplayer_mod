@@ -3,11 +3,12 @@
 // { status, body }.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ObjectId } from 'mongodb';
-import { catalogue, offKeys, vFeatures } from './features.js';
+import { catalogue, featureOff, offKeys, vFeatures } from './features.js';
 import { createGrounds } from './grounds.js';
 import { createMarket } from './market.js';
 import { createRaid } from './raid.js';
 import { createStorage } from './storage.js';
+import { levelOf, matesTogether, togetherFeature, togetherStep } from './guildLevel.js';
 import { MAX_TIERS, isTierId, memberOff, newTierId, tierBlocks, tierOf, tierOut, tiersOf, vTierFeatures, vTierName } from './tiers.js';
 
 export const PROTOCOL = 1;
@@ -527,15 +528,29 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           : store.latestMessages(channels, L.syncInitialMessages),
         store.requestsOf(me),
       ]);
-      await market.sweep();
-      const [claims, raids] = await Promise.all([market.pendingClaims(me), raid.summaries(memberships.map((m) => m.guild), me, t)]);
+      const rows = new Map(gids.map((g) => [String(g), []]));
+      for (const m of roster) rows.get(String(m.guildId))?.push(m);
       // What my custom tier in each guild may not use (see tiers.js).
       const blocked = memberships.map(({ member, guild }) => (feature) => tierBlocks(tierOf(guild, member), feature));
 
+      // Guild XP for playing together: time I spend on the same action as an online guild mate, where the
+      // guild and my tier have Train together (or, in combat, Fight together) on. See guildLevel.js.
+      const shared = togetherFeature(self.status);
+      await Promise.all(memberships.map(async ({ member, guild }, i) => {
+        const mates = featureOff(guild, shared) || blocked[i](shared) ? 0 : matesTogether(me, self.status, rows.get(String(guild._id)), t);
+        if (mates === 0) return;
+        const step = togetherStep(member.together, t, mates);
+        if (step.xp === 0) await store.setTogether(guild._id, me, step.mark);
+        else if (await store.setTogether(guild._id, me, step.mark, member.together.from)) {
+          await store.addGuildXp(guild._id, step.xp);
+          guild.raidXp = (guild.raidXp ?? 0) + step.xp;
+        }
+      }));
+
+      await market.sweep();
+      const [claims, raids] = await Promise.all([market.pendingClaims(me), raid.summaries(memberships.map((m) => m.guild), me, t)]);
       // Guild Grounds belong to the guild. Counts (kills, laps, thieving) ride along and go to every
       // guild I am in; each numbered batch is applied once.
-      const rows = new Map(gids.map((g) => [String(g), []]));
-      for (const m of roster) rows.get(String(m.guildId))?.push(m);
       let groundsOf = await Promise.all(memberships.map(({ guild }) => grounds.pool(guild, rows.get(String(guild._id)))));
       let groundsAck = null;
       if (body.grounds !== undefined) {
@@ -577,13 +592,15 @@ export function createApp({ store, limits = {}, now = () => Date.now(), config =
           rank: rankOf(guild, member),
           marketRev: guild.marketRev ?? 0,
           storageRev: guild.storageRev ?? 0,
+          // The guild level, with the XP into it and the XP it takes (0 at the top level).
+          ...(({ level, have, need }) => ({ level, xp: have, xpNeed: need }))(levelOf(guild)),
           // What is off for me: the guild's switches plus what my tier lacks.
           off: memberOff(guild, member),
           ...tiersOut(guild, member),
           // The game takes the largest of each bonus over my guilds, so nothing counts twice.
           groundsRev: grounds.revOf(groundsOf[i], t),
           bonuses: blocked[i]('grounds') ? [] : grounds.bonusesOf(groundsOf[i], t),
-          // Guild raids: level, tablet bonuses, and the raids open or being fought. Left out while off.
+          // Guild raids: tablet bonuses, and the raids open or being fought. Left out while off.
           ...(raids[i] && !blocked[i]('raids') ? { raid: raids[i] } : {}),
           members: sortMembers(byGuild.get(String(guild._id))),
         })),

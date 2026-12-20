@@ -9,6 +9,12 @@ namespace Melvor2.Chat.Guilds;
 internal sealed record GuildInfo(string Id, string Name, string Description, string OwnerId, string Rank, string Tier = "");
 
 /// <summary>
+/// A guild's level (1 to 99), the guild XP into it and the XP it takes (0 at the top level). The guild earns
+/// XP from raids and from members playing together; the server keeps count.
+/// </summary>
+internal sealed record GuildLevel(long Level, long Xp, long Need);
+
+/// <summary>
 /// A custom tier a guild's owner and officers made for its members (at most GuildService.MaxTiers), with the
 /// guild features its members may not use. Owners and officers are never in one.
 /// </summary>
@@ -142,6 +148,9 @@ internal sealed class GuildService
     public List<InviteInfo> Invites { get; } = new();
     public List<(string GuildId, string GuildName)> MyRequests { get; } = new();
     public Dictionary<string, List<MemberInfo>> Members { get; } = new();
+
+    /// <summary>Guild id to the guild's level, as of the last sync.</summary>
+    public Dictionary<string, GuildLevel> Levels { get; } = new();
     public Dictionary<string, List<PendingInfo>> JoinRequests { get; } = new();
     public Dictionary<string, List<PendingInfo>> SentInvites { get; } = new();
     public Dictionary<string, List<ChatLine>> Lines { get; } = new();
@@ -754,6 +763,7 @@ internal sealed class GuildService
 
             foreach (string gone in _guildOff.Keys.Where(id => Find(id) == null).ToList()) _guildOff.Remove(gone);
             foreach (string gone in _tiers.Keys.Where(id => Find(id) == null).ToList()) _tiers.Remove(gone);
+            foreach (string gone in Levels.Keys.Where(id => Find(id) == null).ToList()) Levels.Remove(gone);
             foreach (string gone in Members.Keys.Where(id => Find(id) == null).ToList())
             {
                 Members.Remove(gone);
@@ -846,6 +856,8 @@ internal sealed class GuildService
                 if (known == null || known.Rank != g.Str("rank") || known.Name != g.Str("name") || known.Tier != g.Str("tier")) membershipChanged = true;
                 ReadGuildOff(id, g, "off");
                 ReadTiers(id, g);
+                // A server from before guild levels sends none.
+                if (g.Long("level") > 0) Levels[id] = new GuildLevel(g.Long("level"), g.Long("xp"), g.Long("xpNeed"));
 
                 Members[id] = g.Items("members").Select(m =>
                 {
@@ -909,6 +921,7 @@ internal sealed class GuildService
         foreach (GuildInfo g in Guilds)
         {
             sb.Append(g.Id).Append('|').Append(g.Name).Append('|').Append(g.Description).Append('|').Append(g.Rank).Append('|').Append(g.Tier).Append('|').Append(g.OwnerId).Append(';');
+            if (Levels.TryGetValue(g.Id, out GuildLevel? level)) sb.Append('L').Append(level.Level).Append('.').Append(level.Xp).Append(';');
             if (Members.TryGetValue(g.Id, out List<MemberInfo>? members))
             {
                 foreach (MemberInfo m in members)

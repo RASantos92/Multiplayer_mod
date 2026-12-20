@@ -40,7 +40,7 @@ export const FEATURES = [
   {
     id: 'raids',
     name: 'Guild Raids',
-    text: 'Members fight a weekly boss together with Raid Stones. While off, nobody can raid and the Guild Tablet gives no bonus; stones and the guild\'s raid level are kept.',
+    text: 'Members fight a weekly boss together with Raid Stones. While off, nobody can raid and the Guild Tablet gives no bonus; stones are kept, and so is the guild\'s level.',
   },
 ];
 

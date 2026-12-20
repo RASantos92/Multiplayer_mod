@@ -20,8 +20,9 @@ import { HttpError } from './app.js';
 import { featureOff, featureOffError } from './features.js';
 import { tierBlocks, tierOffError } from './tiers.js';
 import {
-  BONUS_CAP, GUILD_BONUSES, LEVELS, PLAYER_BONUS, STONES, STONE_BY_SKILL, levelGoldBonus, raidBonusOf, raidLevel, resourceFor, weekOf, weeklyBonus,
+  BONUS_CAP, GUILD_BONUSES, LEVELS, PLAYER_BONUS, STONES, STONE_BY_SKILL, raidBonusOf, resourceFor, weekOf, weeklyBonus,
 } from './raidData.js';
+import { TOGETHER, levelGoldBonus, levelOf } from './guildLevel.js';
 
 export const RAID_LIMITS = {
   minParty: 2,
@@ -269,7 +270,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
     const guild = await store.getGuild(fight.guildId);
     if (!guild) return fight;
     const L = LEVEL.get(fight.level);
-    const bonusPercent = levelGoldBonus(raidLevel(guild.raidXp).level) + raidBonusOf(guild, 'raidReward');
+    const bonusPercent = levelGoldBonus(levelOf(guild).level) + raidBonusOf(guild, 'raidReward');
     const until = date(fight.weekEnd);
     const rewards = {};
     for (const f of fightersOf(fight)) {
@@ -306,9 +307,9 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
     }
     const first = await store.fightUpdate({ _id: fight._id, settled: { $ne: true } }, { $set: { settled: true, rewards } });
     if (!first) return (await store.getFight(fight._id)) ?? fight;
-    // Guild raid XP comes only from fights accepted here, and only for players who were rewarded.
+    // A raid's guild XP comes only from fights accepted here, and only for players who were rewarded.
     const n = Object.keys(rewards).length;
-    if (n > 0) await store.addRaidXp(fight.guildId, L.xp * n);
+    if (n > 0) await store.addGuildXp(fight.guildId, L.xp * n, true);
     return first;
   }
 
@@ -364,7 +365,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const [mine, tablet, live, cleared] = await Promise.all([
         store.stonesOf(me), store.tabletOf(ctx.gid), store.liveFightsOf([ctx.gid]), store.clearedLevels(me, date(t)),
       ]);
-      const lv = raidLevel(guild.raidXp);
+      const lv = levelOf(guild);
       const w = weekOf(guild, t);
       return {
         rev: guild.raidRev ?? 0,
@@ -380,6 +381,9 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
         rules: {
           minParty: R.minParty, maxParty: R.maxParty, tabletSlots: R.tabletSlots, maxStones: R.maxStones, bonusCap: BONUS_CAP, playerBonus: PLAYER_BONUS,
           levels: LEVELS,
+          // Guild XP for playing together: `togetherXp` for each `togetherMinutes`, times the guild mates on
+          // the same action (at most `togetherMates`).
+          togetherXp: TOGETHER.xp, togetherMinutes: TOGETHER.everyMs / 60_000, togetherMates: TOGETHER.maxMates,
         },
         recipes: STONES.map((s) => ({ skill: s.skill, name: s.name, gem: s.gem, ore: s.ore, qty: s.qty, skills: s.skills ?? [s.skill], interval: s.interval === true })),
         bonusList: GUILD_BONUSES,
@@ -594,7 +598,7 @@ export function createRaid({ store, now, guildCtx, requireRank, limits = {}, ran
       const live = await store.liveFightsOf(on.filter((g) => g.raidUnlocked).map((g) => g._id));
       return guildsOfMine.map((guild) => {
         if (featureOff(guild, 'raids')) return null;
-        const lv = raidLevel(guild.raidXp);
+        const lv = levelOf(guild);
         return {
           rev: guild.raidRev ?? 0,
           unlocked: guild.raidUnlocked === true,

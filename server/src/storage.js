@@ -1,5 +1,5 @@
 // Shared Storage handlers: buildings (Granary, Armory, Treasury) that hold items and gold for the whole
-// guild. A building opens when the guild reaches its guild raid level (see storageData.js).
+// guild. A building opens when the guild reaches its guild level (see storageData.js).
 //
 // As with the marketplace, the server is the ledger and never sees anyone's bank:
 //   put in    the member's game removes the items (or gold) from the bank, then POSTs the deposit. The
@@ -11,7 +11,7 @@
 import { HttpError } from './app.js';
 import { featureOff, featureOffError } from './features.js';
 import { claimOut } from './market.js';
-import { raidLevel } from './raidData.js';
+import { levelOf } from './guildLevel.js';
 import { STORAGE_LIMITS, STORES, STORE_BY_ID } from './storageData.js';
 import { tierBlocks, tierOffError } from './tiers.js';
 
@@ -41,7 +41,7 @@ export function createStorage({ store, now, guildCtx, requireRank, limits = {} }
   function building(ctx, id) {
     const b = STORE_BY_ID.get(id);
     if (!b) throw new HttpError(404, 'store_not_found', 'This guild has no such storage');
-    const level = raidLevel(ctx.guild.raidXp).level;
+    const level = levelOf(ctx.guild).level;
     if (level < b.level) throw new HttpError(403, 'store_locked', `The ${b.name} opens at guild level ${b.level}. This guild is level ${level}.`);
     return b;
   }
@@ -70,7 +70,7 @@ export function createStorage({ store, now, guildCtx, requireRank, limits = {} }
   const h = {
     async view({ me, params }) {
       const ctx = await memberCtx(params.id, me);
-      const level = raidLevel(ctx.guild.raidXp).level;
+      const level = levelOf(ctx.guild).level;
       const rev = ctx.guild.storageRev ?? 0;
       const rules = { maxKinds: S.maxKinds, maxQty: S.maxQty, maxGold: S.maxGold };
       // Nothing to show, not an error, as with the marketplace.
