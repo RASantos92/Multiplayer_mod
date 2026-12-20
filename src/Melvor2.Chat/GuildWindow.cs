@@ -521,6 +521,7 @@ internal sealed partial class GuildWindow
     {
         _page.AddChild(Heading(guild.Name));
         if (guild.Description.Length > 0) _page.AddChild(Text(guild.Description));
+        AddGuildLevel(guild);
         AddBonusLine();
         if (_service.MyTier(guild.Id) is GuildTier mine)
         {
@@ -934,6 +935,26 @@ internal sealed partial class GuildWindow
     }
 
     // ---- Profile, join and party bonus ----
+
+    /// <summary>The guild's level with its XP bar, on the guild's main page.</summary>
+    private void AddGuildLevel(GuildInfo guild)
+    {
+        if (!_service.Levels.TryGetValue(guild.Id, out GuildLevel? level)) return;
+        Label name = Short("Guild level " + level.Level);
+        name.AddThemeFontSizeOverride("font_size", 17);
+        name.Modulate = new Color(0.95f, 0.8f, 0.4f);
+        var bar = new ProgressBar
+        {
+            MinValue = 0, MaxValue = Math.Max(1, level.Need), Value = level.Need > 0 ? Math.Min(level.Xp, level.Need) : 1, ShowPercentage = false,
+            CustomMinimumSize = new Vector2(0, 12), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+        };
+        Label xp = Short(level.Need > 0 ? level.Xp.ToString("N0") + " / " + level.Need.ToString("N0") + " XP" : "Highest level");
+        xp.Modulate = new Color(1, 1, 1, 0.65f);
+        _page.AddChild(Row(name, bar, xp));
+        _page.AddChild(Hint("The guild earns XP when members are rewarded for a raid, and while members train or fight together: "
+            + "doing the same action as a guild mate who is online. The more of you together, the more XP each earns. Playing alone earns none. "
+            + "Every 5 levels add 1% to raid gold, and the Shared Storage buildings open by guild level."));
+    }
 
     private void AddBonusLine()
     {

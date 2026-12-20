@@ -6,7 +6,8 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { createFetchHandler } from '../src/http.js';
 import { goldFor } from '../src/raid.js';
-import { GEM_COST, LEVELS, STONES, levelGoldBonus, raidLevel, resourceFor, xpToNext } from '../src/raidData.js';
+import { GEM_COST, LEVELS, STONES, resourceFor } from '../src/raidData.js';
+import { guildLevel, levelGoldBonus, xpToNext } from '../src/guildLevel.js';
 import { createStore } from '../src/store.js';
 
 let mongod, client, store, fetchApi, looseApi;
@@ -107,16 +108,17 @@ const viewOf = (p, r) => ok(p, 'GET', r);
 
 // ---------- tests ----------
 
-test('guild raid level: 99 levels, each needing 25 XP more than the last', () => {
-  assert.deepEqual(raidLevel(0), { level: 1, have: 0, need: 100 });
-  assert.deepEqual(raidLevel(99), { level: 1, have: 99, need: 100 });
-  assert.deepEqual(raidLevel(100), { level: 2, have: 0, need: 125 });
-  assert.equal(xpToNext(98), 2525);
+test('guild level: 99 levels, 25 XP more each up to level 10, then 8% more each', () => {
+  assert.deepEqual(guildLevel(0), { level: 1, have: 0, need: 100 });
+  assert.deepEqual(guildLevel(99), { level: 1, have: 99, need: 100 });
+  assert.deepEqual(guildLevel(100), { level: 2, have: 0, need: 125 });
+  assert.deepEqual([9, 10, 11, 12, 13].map(xpToNext), [300, 325, 350, 380, 410]);
+  assert.equal(xpToNext(98), 283_905);
   let total = 0;
   for (let l = 1; l < 99; l++) total += xpToNext(l);
-  assert.equal(total, 128_625);
-  assert.deepEqual(raidLevel(total), { level: 99, have: 0, need: 0 });
-  assert.equal(raidLevel(total * 10).level, 99);
+  assert.equal(total, 3_830_475);
+  assert.deepEqual(guildLevel(total), { level: 99, have: 0, need: 0 });
+  assert.equal(guildLevel(total * 10).level, 99);
   assert.equal(levelGoldBonus(4), 0);
   assert.equal(levelGoldBonus(5), 1);
   assert.equal(levelGoldBonus(95), 19);

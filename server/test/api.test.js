@@ -10,8 +10,8 @@ import { createStore } from '../src/store.js';
 let mongod, client, db, store;
 let fetchApi; // default limits, except a roomy register limit (all tests share one "IP")
 
-function makeFetch(limits, config) {
-  const app = createApp({ store, limits, config });
+function makeFetch(limits, config, now) {
+  const app = createApp({ store, limits, config, ...(now ? { now } : {}) });
   return createFetchHandler(async () => ({ handle: app.handle, ping: store.ping }));
 }
 
@@ -1345,4 +1345,48 @@ test('tiers: a tier without Guild Grounds gets no bonuses and adds no counts', a
   const synced = await ok(member, 'POST', '/sync', { grounds: { seq: 1, counts: {} } });
   assert.equal(synced.groundsAck, 1);
   assert.deepEqual(synced.guilds.find((x) => x.id === guild.id).bonuses, []);
+});
+
+test('guild level: grows while members play together, not alone, and is sent with every sync', async () => {
+  let clock = Date.now();
+  const fetcher = makeFetch({ rate: { register: [10_000, 3_600_000], sync: [10_000, 60_000] } }, undefined, () => clock);
+  const { owner, member, officer, guild } = await trio();
+  const doing = (target) => ({ status: { skill: 'Woodcutting', level: 10, action: { entity: 'MelvorBase:Woodcutting', target, name: 'Tree' } } });
+  const sync = async (p, body = {}) => (await ok(p, 'POST', '/sync', body, { fetcher })).guilds.find((g) => g.id === guild.id);
+  const minutes = async (n, who, body) => {
+    let last;
+    for (let i = 0; i < n; i++) {
+      clock += 60_000;
+      for (const p of who) last = await sync(p, body);
+    }
+    return last;
+  };
+
+  assert.deepEqual((({ level, xp, xpNeed }) => ({ level, xp, xpNeed }))(await sync(owner)), { level: 1, xp: 0, xpNeed: 100 });
+
+  // Alone on an action: nothing, however long.
+  await sync(owner, doing('MelvorBase:Oak'));
+  assert.equal((await minutes(25, [owner])).xp, 0);
+  // A guild mate on a different action does not count either.
+  await sync(member, doing('MelvorBase:Willow'));
+  assert.equal((await minutes(25, [owner, member])).xp, 0);
+
+  // On the same action: each of them earns 1 XP a minute.
+  // (The owner's time starts a minute after the member's: at their first sync that finds the member there.)
+  await sync(member, doing('MelvorBase:Oak'));
+  assert.equal((await minutes(1, [owner, member])).xp, 1);
+  assert.equal((await minutes(9, [owner, member])).xp, 19);
+
+  // A third on the same action: each now has two guild mates there, and earns 2 XP a minute.
+  await sync(officer, doing('MelvorBase:Oak'));
+  assert.equal((await minutes(1, [owner, member, officer])).xp, 25);
+
+  // Guild mates who stopped syncing count as online for 150 seconds more, then the time no longer counts.
+  assert.equal((await minutes(30, [owner])).xp, 29);
+
+  // With Train together switched off for the guild, nothing is earned.
+  await ok(owner, 'PATCH', `/guilds/${guild.id}`, { features: { partyXp: false } }, { fetcher });
+  await sync(member);
+  assert.equal((await minutes(25, [owner, member])).xp, 29);
+  assert.equal((await sync(officer)).xp, 29);
 });

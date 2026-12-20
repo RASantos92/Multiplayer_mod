@@ -6,6 +6,7 @@ import { createGroundsStore } from './groundsStore.js';
 import { createMarketStore } from './marketStore.js';
 import { createRaidStore } from './raidStore.js';
 import { createStorageStore } from './storageStore.js';
+import { guildLevel } from './guildLevel.js';
 
 const DAY = 24 * 60 * 60;
 const isDup = (e) => e?.code === 11000;
@@ -123,6 +124,16 @@ export function createStore(db) {
     insertGuild: (doc) => tryInsert(guilds, doc),
     getGuild: (id) => guilds.findOne({ _id: id }),
     getGuildByName: (nameLower) => guilds.findOne({ nameLower }),
+    /**
+     * Adds guild XP (see guildLevel.js). Open Raids tabs hear of raid XP at once; a new level also reaches
+     * the Storage tabs, since buildings open by level.
+     */
+    async addGuildXp(id, xp, fromRaid = false) {
+      const after = await guilds.findOneAndUpdate({ _id: id }, { $inc: { raidXp: xp, ...(fromRaid ? { raidRev: 1 } : {}) } }, { returnDocument: 'after' });
+      if (after && guildLevel(after.raidXp).level !== guildLevel(after.raidXp - xp).level) {
+        await guilds.updateOne({ _id: id }, { $inc: { storageRev: 1, ...(fromRaid ? {} : { raidRev: 1 }) } });
+      }
+    },
     /** Returns 'ok', 'dup' (name taken) or 'missing'. */
     async updateGuild(id, set) {
       try {
@@ -199,6 +210,14 @@ export function createStore(db) {
     /** Puts a plain member into a tier, or with null takes them out. False if they are not a plain member. */
     async setTier(guildId, playerId, tierId) {
       const r = await members.updateOne({ guildId, playerId, rank: 'member' }, tierId ? { $set: { tier: tierId } } : { $unset: { tier: '' } });
+      return r.matchedCount === 1;
+    },
+    /**
+     * Moves a member's playing-together mark (see guildLevel.js). With `from`, only if the mark still starts
+     * there, so the same stretch of time is never paid for twice. True if it was written.
+     */
+    async setTogether(guildId, playerId, mark, from) {
+      const r = await members.updateOne({ guildId, playerId, ...(from === undefined ? {} : { 'together.from': from }) }, { $set: { together: mark } });
       return r.matchedCount === 1;
     },
     async deleteMember(guildId, playerId) {

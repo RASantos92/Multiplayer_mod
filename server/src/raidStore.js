@@ -7,7 +7,7 @@
 // raidClears:   `<playerId>:<level>` with `until`: the player has cleared that level and is not rewarded
 //               for it again before then (the end of the guild's week).
 // raidRefusals: what the cheat limits turned down, for the admin tools.
-// On the guild document: raidUnlocked, raidXp, raidEpoch (start of its first week), raidRev (moves when
+// On the guild document: raidUnlocked, raidEpoch (start of its first week), raidRev (moves when
 // anything raid-related changes) and raidBonus ({bonusId: percent} from the stones in its tablet).
 // On the player document: raidGold {v, at}, the last lifetime gold earned the server accepted.
 
@@ -47,7 +47,6 @@ export function createRaidStore(db) {
       await guilds.updateOne({ _id: guildId, raidEpoch: { $exists: false } }, { $set: { raidEpoch: at } });
       return guilds.findOne({ _id: guildId });
     },
-    addRaidXp: (guildId, xp) => guilds.updateOne({ _id: guildId }, { $inc: { raidXp: xp, raidRev: 1 } }),
     setRaidBonus: (guildId, bonus) => guilds.updateOne({ _id: guildId }, { $set: { raidBonus: bonus }, $inc: { raidRev: 1 } }),
 
     // ---- player ----

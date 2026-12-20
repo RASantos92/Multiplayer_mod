@@ -1,4 +1,4 @@
-// Shared Storage content: the buildings a guild unlocks as its guild raid level grows. It lives on the
+// Shared Storage content: the buildings a guild unlocks as its guild level grows (see guildLevel.js). It lives on the
 // server so levels and limits can be retuned without a new mod release.
 //
 // What belongs in which building is decided by each member's game (the server cannot see item data):

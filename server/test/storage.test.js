@@ -5,7 +5,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { createFetchHandler } from '../src/http.js';
-import { xpToNext } from '../src/raidData.js';
+import { xpToNext } from '../src/guildLevel.js';
 import { createStore } from '../src/store.js';
 
 let mongod, client, db, store, fetchApi;
@@ -59,7 +59,7 @@ async function newPlayer(name) {
   await ok(null, 'POST', '/register', { steamId: p.id, name, key: p.key });
   return p;
 }
-/** Total guild raid XP that puts a guild exactly at `level`. */
+/** Total guild XP that puts a guild exactly at `level`. */
 const xpFor = (level) => Array.from({ length: level - 1 }, (_, i) => xpToNext(i + 1)).reduce((a, b) => a + b, 0);
 /** A guild at `level` with an owner, a member and an outsider. */
 async function guildAt(level) {

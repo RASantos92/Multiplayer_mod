@@ -130,7 +130,7 @@ Good to know:
 
 **Shared Storage**
 
-The **Storage** tab in the Guild window holds items and gold for the whole guild, in three buildings. Each opens when the guild reaches a guild level (the guild raid level, which grows with every raid its members are rewarded for).
+The **Storage** tab in the Guild window holds items and gold for the whole guild, in three buildings. Each opens when the guild reaches a guild level (see **Guild level** below).
 
 | Building | Opens at guild level | Takes |
 | --- | --- | --- |
@@ -216,7 +216,7 @@ The **Raids** tab in the Guild window is where guild members fight one boss toge
 | 5 | 0.5% | A guild bonus on your stone, which only counts in the Guild Tablet. One is picked for the guild each week: +1% fight together damage, +1% train together XP, 2% shorter interval while training together, 1% lower Guild Grounds requirements, +1% raid damage or +1% raid gold. |
 
 - Every level has a smallest and a largest amount of gold, whatever you have earned.
-- **Guild raid level:** each rewarded player earns the guild raid XP. The guild has levels 1 to 99, and every 5 levels raise raid gold by 1%.
+- **Guild level:** the guild has one level, 1 to 99, shown with its XP bar on the guild's Members page. Each player rewarded for a raid earns the guild XP (10, 20, 40, 70 and 120 for raid levels 1 to 5). The guild also earns XP while members train or fight together: doing the same action as a guild mate who is online, with Train together (or, in combat, Fight together) switched on. Each member earns 1 XP a minute for each guild mate on the same action (up to 4), so two together earn the guild 2 XP a minute and five together 20. Playing alone earns none. The first levels come quickly (level 5 takes 550 XP in all, level 10 takes 1,800); after level 10 each level takes 8% more XP than the one before. Every 5 levels raise raid gold by 1%, and the Shared Storage buildings open by guild level. Needs version 0.14.0 or newer to see it.
 - "Gold earned" is counted by the mod from the game's own statistics: gold from combat, Firemaking and Slayer, from selling and burying items, and from quests. Gold the mod gives you (marketplace sales, raid rewards) is not counted.
 
 Good to know:

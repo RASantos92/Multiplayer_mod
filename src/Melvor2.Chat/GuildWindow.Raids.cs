@@ -9,7 +9,7 @@ namespace Melvor2.Chat;
 
 /// <summary>
 /// The Raids tab of the Guild window:
-///   - Raids: the guild's raid level, the week, the five levels with their rewards, the waiting areas that are
+///   - Raids: the week, the five levels with their rewards, the waiting areas that are
 ///     open, and the guild chest;
 ///   - Raid Stones: the crafting screen (pick a stone on the left, see what it costs and gives on the right),
 ///     and my stones with the Raid Stone slot of the loadout I am wearing;
@@ -430,11 +430,19 @@ internal sealed partial class GuildWindow
                 _ => ".",
             }).ToArray());
 
-        InfoSection("Guild raid level",
-            "Every rewarded player earns the guild raid XP: more on higher levels (" + string.Join(", ", view.Levels.Select(l => l.Xp)) + " for levels "
-                + string.Join(", ", view.Levels.Select(l => l.Level)) + ").",
-            "The guild has raid levels 1 to 99. Every 5 levels raise the gold of every raid by 1%. This guild is level " + view.Level + ": +" + view.GoldBonus + "%.",
-            "Helpers, and players who left, earn the guild nothing.");
+        InfoSection("Guild level",
+            "The guild has one level, 1 to 99, shown on the guild's Members page. Every 5 levels raise the gold of every raid by 1%. This guild is level "
+                + view.Level + ": +" + view.GoldBonus + "%.",
+            "Every player rewarded for a raid earns the guild XP: more on higher raid levels (" + string.Join(", ", view.Levels.Select(l => l.Xp)) + " for levels "
+                + string.Join(", ", view.Levels.Select(l => l.Level)) + "). Helpers, and players who left, earn the guild nothing.",
+            "The guild also earns XP while members train or fight together: doing the same action as a guild mate who is online"
+                + (view.TogetherXp > 0 && view.TogetherMinutes > 0
+                    ? ". Each member earns " + view.TogetherXp + " XP " + (view.TogetherMinutes == 1 ? "a minute" : "every " + view.TogetherMinutes + " minutes")
+                        + " for each guild mate on the same action" + (view.TogetherMates > 1 ? " (up to " + view.TogetherMates + ")" : "")
+                        + ", so the more of you together, the faster the guild levels."
+                    : ".")
+                + " Playing alone earns none.",
+            "The first 10 levels come quickly. After level 10 each level takes 8% more XP than the one before.");
 
         InfoSection("Gold earned",
             "The mod keeps its own count of the gold your character has earned: gold from combat, Firemaking and Slayer, from selling and burying items, and from quests.",
@@ -452,7 +460,7 @@ internal sealed partial class GuildWindow
 
         InfoSection("Switching raids off",
             "A guild's owner can switch Guild Raids off for the whole guild (Owner tab, Features). You can switch them off for yourself under My features.",
-            "Off means no raiding, no Raid Requests and no stone or tablet bonuses. Stones, guild raid XP and rewards already earned are kept.",
+            "Off means no raiding, no Raid Requests and no stone or tablet bonuses. Stones, the guild's level and rewards already earned are kept.",
             "Raid Requests and the fallen and left messages follow the Guild notifications switch under My features.");
 
         _page.AddChild(new HSeparator());
@@ -507,18 +515,7 @@ internal sealed partial class GuildWindow
             + "everyone in the fight together, and it is won when it falls with at least one fighter standing. Each level rewards you once a week; "
             + "after that you can still help others. Leaving the fight, or stopping it, gives no reward."));
 
-        var bar = new ProgressBar
-        {
-            MinValue = 0, MaxValue = Math.Max(1, view.XpNeed), Value = Math.Min(view.Xp, view.XpNeed), ShowPercentage = false,
-            CustomMinimumSize = new Vector2(0, 12), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-        };
-        Label level = Short("Guild raid level " + view.Level);
-        level.AddThemeFontSizeOverride("font_size", 17);
-        level.Modulate = new Color(0.95f, 0.8f, 0.4f);
-        Label xp = Short(view.XpNeed > 0 ? view.Xp.ToString("N0") + " / " + view.XpNeed.ToString("N0") + " XP" : "Highest level");
-        xp.Modulate = s_dim;
-        _page.AddChild(Row(level, bar, xp));
-        _page.AddChild(Hint("Raid gold +" + view.GoldBonus + "% from the guild's raid level (1% more every 5 levels)."
+        _page.AddChild(Hint("Raid gold +" + view.GoldBonus + "% from the guild's level, " + view.Level + " (1% more every 5 levels)."
             + (view.WeekEnd > 0 ? " This week ends in " + TimeLeft(view.WeekEnd - _service.ServerNow) + "." : " The guild's week starts with its first raid.")
             + (view.Weekly.Length > 0 ? " This week's level 5 stone bonus: " + BonusText(view, view.Weekly, view.BonusList.FirstOrDefault(b => b.Id == view.Weekly)?.Value ?? 0) + "." : "")));
 

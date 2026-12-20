@@ -80,7 +80,7 @@ internal sealed partial class GuildWindow
 
         _page.AddChild(Heading("Shared Storage"));
         _page.AddChild(Hint("Buildings the whole guild fills and uses. Each opens at a guild level; the guild is level " + view.Level
-            + ". The guild's level grows with every raid its members are rewarded for."));
+            + ". The guild's level grows with raids and while members train or fight together."));
 
         StoreView? picked = view.Stores.FirstOrDefault(s => s.Id == _storeId && s.Unlocked);
         var cards = new HBoxContainer();
