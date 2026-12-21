@@ -39,6 +39,8 @@ internal sealed record RaidCall(string GuildId, string FightId, int Level, strin
 internal sealed class RaidView
 {
     public long Rev;
+    /// <summary>When this view came from the server. My stones are listed in every guild's view; the newest one counts.</summary>
+    public DateTime LoadedUtc;
     public bool Off;
     public bool Unlocked;
     public long Level;
@@ -195,6 +197,7 @@ internal sealed class RaidService
             var view = new RaidView
             {
                 Rev = body.Long("rev"),
+                LoadedUtc = DateTime.UtcNow,
                 Off = Flag(body, "off"),
                 Unlocked = Flag(body, "unlocked"),
                 Level = body.Long("level"),
@@ -326,7 +329,8 @@ internal sealed class RaidService
     public static string LoadoutName(Game game) => CombatAccess.Find(game)?.Loadouts.CurrentLoadout?.Name ?? "";
 
     /// <summary>Every stone of mine the server has told me about, by id.</summary>
-    private IEnumerable<RaidStone> MyStones() => Views.Values.SelectMany(v => v.Stones).GroupBy(s => s.Id).Select(g => g.First());
+    private IEnumerable<RaidStone> MyStones() =>
+        Views.Values.OrderByDescending(v => v.LoadedUtc).SelectMany(v => v.Stones).GroupBy(s => s.Id).Select(g => g.First());
 
     /// <summary>The id of the stone equipped in the loadout the character wears now, or "".</summary>
     public string EquippedId(Game game)
@@ -853,7 +857,8 @@ internal sealed class RaidService
         if (now.State == "won") News?.Invoke("Raid won!", detail, false);
         else if (now.State == "lost") News?.Invoke("Raid lost", now.Reason == "timeout" ? "The boss outlasted you. " + detail : "Everyone fell. " + detail, false);
         else News?.Invoke("Raid not counted", detail, false);
-        Load(now.GuildId, force: true);
+        // A win can put a bonus on my stone, and my stones are listed in every guild's view: refresh them all.
+        foreach (string id in Views.Keys.Append(now.GuildId).Distinct().ToList()) Load(id, force: true);
         _guilds.SyncSoon();
         Changed?.Invoke();
     }
