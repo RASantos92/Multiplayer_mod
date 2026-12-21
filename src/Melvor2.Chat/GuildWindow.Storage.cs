@@ -259,26 +259,90 @@ internal sealed partial class GuildWindow
             return;
         }
 
-        var table = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        table.AddThemeConstantOverride("h_separation", 14);
-        table.AddThemeConstantOverride("v_separation", 6);
+        // Slots like the bank's: the item's picture with how many there are on it. Hovering shows the item,
+        // clicking takes some out.
+        HFlowContainer slots = SlotGrid();
         foreach ((StoredItem stored, Item item) in shown.OrderBy(s => BankAccess.Name(s.Item), StringComparer.OrdinalIgnoreCase))
         {
-            Label name = Text(BankAccess.Name(item, (int)Math.Min(stored.Qty, int.MaxValue)) + "  x" + stored.Qty.ToString("N0"));
-            name.ClipText = true;
-            name.AutowrapMode = TextServer.AutowrapMode.Off;
-            Control cell = WithItemTip(Row(IconRect(item.Icon, 28), Grow(name)), item);
-            cell.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            table.AddChild(cell);
-
             string id = stored.Item;
-            Button take = Action("Take", "TexturedActionButtonGreen8x", () => StartStoreAct(true, id));
-            take.CustomMinimumSize = new Vector2(90, 32);
-            take.Disabled = storage.Busy;
-            table.AddChild(take);
+            slots.AddChild(ItemSlot(item, stored.Qty, storage.Busy, () => StartStoreAct(true, id)));
         }
-        _page.AddChild(table);
-        _page.AddChild(Hint(store.Items.Count + " of " + view.MaxKinds + " different items."));
+        _page.AddChild(slots);
+        _page.AddChild(Hint("Click an item to take some out.  " + store.Items.Count + " of " + view.MaxKinds + " different items."));
+    }
+
+    private static HFlowContainer SlotGrid()
+    {
+        var slots = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        slots.AddThemeConstantOverride("h_separation", 6);
+        slots.AddThemeConstantOverride("v_separation", 6);
+        return slots;
+    }
+
+    /// <summary>A count short enough for a slot: 4,410 stays, 12,345 becomes 12.3K, then M and B.</summary>
+    private static string SlotCount(long n)
+    {
+        if (n < 10_000) return n.ToString("N0");
+        (double value, string unit) = n < 1_000_000 ? (n / 1e3, "K") : n < 1_000_000_000 ? (n / 1e6, "M") : (n / 1e9, "B");
+        // Rounded down, so a slot never shows more than is there.
+        double shown = Math.Floor(value * 10) / 10;
+        return (shown >= 100 ? Math.Floor(shown).ToString("0") : shown.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)) + unit;
+    }
+
+    /// <summary>One slot: the item's picture, the count along the bottom, the game's item details on hover.</summary>
+    private Control ItemSlot(Item item, long qty, bool disabled, Action pressed)
+    {
+        var slot = new Button
+        {
+            CustomMinimumSize = new Vector2(60, 60),
+            FocusMode = Control.FocusModeEnum.None,
+            Disabled = disabled,
+            MouseDefaultCursorShape = disabled ? Control.CursorShape.Arrow : Control.CursorShape.PointingHand,
+        };
+        StyleBoxFlat rest = Round(new Color(0.07f, 0.065f, 0.055f, 0.92f), new Color(0.33f, 0.29f, 0.22f), 6, 2);
+        StyleBoxFlat over = Round(new Color(0.16f, 0.14f, 0.1f, 0.96f), s_gold, 6, 2);
+        slot.AddThemeStyleboxOverride("normal", rest);
+        slot.AddThemeStyleboxOverride("disabled", rest);
+        slot.AddThemeStyleboxOverride("hover", over);
+        slot.AddThemeStyleboxOverride("pressed", over);
+        slot.Pressed += pressed;
+
+        var picture = new TextureRect
+        {
+            Texture = item.Icon,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        picture.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        picture.OffsetLeft = 9;
+        picture.OffsetTop = 5;
+        picture.OffsetRight = -9;
+        picture.OffsetBottom = -19;
+        slot.AddChild(picture);
+
+        var plate = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        StyleBoxFlat dark = Round(new Color(0.02f, 0.02f, 0.02f, 0.8f), new Color(0, 0, 0, 0), 4, 0);
+        dark.ContentMarginLeft = dark.ContentMarginRight = 2;
+        plate.AddThemeStyleboxOverride("panel", dark);
+        var count = new Label
+        {
+            Text = SlotCount(qty),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ClipText = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
+        };
+        count.AddThemeFontSizeOverride("font_size", 12);
+        count.AddThemeColorOverride("font_color", new Color("E2DBCD"));
+        plate.AddChild(count);
+        plate.SetAnchorsPreset(Control.LayoutPreset.BottomWide);
+        plate.OffsetLeft = 3;
+        plate.OffsetRight = -3;
+        plate.OffsetTop = -19;
+        plate.OffsetBottom = -3;
+        slot.AddChild(plate);
+        return WithItemTip(slot, item);
     }
 
     private void StartStoreAct(bool take, string what)
@@ -350,23 +414,14 @@ internal sealed partial class GuildWindow
             _page.AddChild(Text("Nothing in your bank belongs in the " + store.Name + "."));
             return;
         }
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 8);
-        grid.AddThemeConstantOverride("v_separation", 4);
-        foreach (BankItem entry in fits.Take(120))
+        HFlowContainer grid = SlotGrid();
+        foreach (BankItem entry in fits.Take(240))
         {
             string id = entry.Item.Id;
-            Button pick = Action(BankAccess.Name(entry.Item, entry.Quantity) + "  x" + entry.Quantity.ToString("N0"), "TexturedButton8x", () => StartStoreAct(false, id));
-            pick.Icon = entry.Item.Icon;
-            pick.ExpandIcon = true;
-            pick.AddThemeConstantOverride("icon_max_width", 24);
-            pick.Alignment = HorizontalAlignment.Left;
-            pick.ClipText = true;
-            pick.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            grid.AddChild(WithItemTip(pick, entry.Item));
+            grid.AddChild(ItemSlot(entry.Item, entry.Quantity, false, () => StartStoreAct(false, id)));
         }
         _page.AddChild(grid);
-        if (fits.Count > 120) _page.AddChild(Text("Showing 120 of " + fits.Count + "."));
+        if (fits.Count > 240) _page.AddChild(Text("Showing 240 of " + fits.Count + "."));
     }
 
     /// <summary>Who put in and took out what lately, newest first.</summary>
