@@ -125,13 +125,13 @@ internal sealed class StorageService
             if (!_serverRev.TryGetValue(guildId, out long known) || known < rev) _serverRev[guildId] = rev;
             Views[guildId] = new StorageView(
                 (int)result.Body.Long("level", 1),
-                result.Body.Child("off") is { ValueKind: JsonValueKind.True },
+                result.Body.Flag("off"),
                 result.Body.Items("stores").Select(s => new StoreView(s.Str("id"), s.Str("name"), (int)s.Long("level"), s.Str("text"),
-                    s.Child("gold") is { ValueKind: JsonValueKind.True }, s.Child("unlocked") is { ValueKind: JsonValueKind.True },
+                    s.Flag("gold"), s.Flag("unlocked"),
                     s.Items("items").Select(i => new StoredItem(i.Str("item"), i.Long("qty"))).Where(i => i.Qty > 0).ToList(),
                     s.Long("goldHeld"))).ToList(),
                 result.Body.Items("log").Select(l => new StorageLogLine(l.Str("store"), l.Str("playerId"), l.Str("name"),
-                    l.Child("take") is { ValueKind: JsonValueKind.True }, l.Str("item"), l.Long("qty"), l.Long("gold"))).ToList(),
+                    l.Flag("take"), l.Str("item"), l.Long("qty"), l.Long("gold"))).ToList(),
                 (int)(result.Body.Child("rules")?.Long("maxKinds", 200) ?? 200));
             Changed?.Invoke();
         });
