@@ -152,6 +152,10 @@ internal static class Json
         }
     }
 
+    /// <summary>True only when the property is there and is the JSON value true.</summary>
+    public static bool Flag(this JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
     public static JsonElement? Child(this JsonElement element, string name)
     {
         return element.ValueKind == JsonValueKind.Object
