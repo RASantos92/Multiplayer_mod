@@ -61,7 +61,7 @@ internal sealed class GameUiHook
         rows.AddChild(new Label
         {
             Text = (call.Leader.Length > 0 ? call.Leader : "A guild mate") + " asks you to join a level " + call.Level + " raid in " + guild
-                + (call.Boss.Length > 0 ? "\nBoss: " + call.Boss : ""),
+                + (call.Boss.Length > 0 ? "\nBoss (can change to fit who joins): " + call.Boss : ""),
             HorizontalAlignment = HorizontalAlignment.Center,
             AutoTranslateMode = Node.AutoTranslateModeEnum.Disabled,
         });
