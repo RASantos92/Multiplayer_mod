@@ -573,7 +573,7 @@ internal sealed partial class GuildWindow
         foreach (RaidFight fight in view.Fights)
         {
             string leader = fight.Fighters.FirstOrDefault(f => f.Id == fight.LeaderId)?.Name ?? "";
-            Label line = Text("Level " + fight.Level + ": " + fight.BossName + "   (" + fight.Fighters.Count(f => !f.Left) + " of " + view.MaxParty
+            Label line = Text("Level " + fight.Level + ": " + RaidService.WithBoss(game, fight).BossName + "   (" + fight.Fighters.Count(f => !f.Left) + " of " + view.MaxParty
                 + (leader.Length > 0 ? ", opened by " + leader : "") + ")");
             if (fight.State == "waiting")
             {
@@ -981,6 +981,7 @@ internal sealed partial class GuildWindow
     {
         bool waiting = fight.State == "waiting";
         string me = _service.SteamId;
+        fight = RaidService.WithBoss(game, fight); // While waiting: the boss for everyone here now.
         Enemy? boss = RaidBoss.Find(game, fight.BossId, fight.BossArea);
         string bossName = boss?.DisplayName.Message ?? fight.BossName;
 

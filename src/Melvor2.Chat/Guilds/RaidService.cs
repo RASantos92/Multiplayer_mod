@@ -524,7 +524,7 @@ internal sealed class RaidService
     {
         if (Current != null || _entering) return;
         CombatEntity? me = CombatAccess.Find(game);
-        BossPick? boss = RaidBoss.Pick(game, Random.Shared, me == null ? 1 : CombatAccess.Level(me));
+        BossPick? boss = RaidBoss.Pick(game, me == null ? 1 : CombatAccess.Level(me));
         if (boss == null)
         {
             Notice?.Invoke("No boss could be picked: your game has no combat areas.");
@@ -597,30 +597,39 @@ internal sealed class RaidService
     }
 
     /// <summary>
-    /// The leader starts the fight. The boss was picked for the leader alone when the waiting area opened; if
-    /// it is above the weakest fighter now here, another one is picked that the whole party can take on.
+    /// A raid in its waiting area with the boss it will really start with. The server's boss was picked for the
+    /// leader alone when the waiting area opened; if it is above the weakest fighter now here, another one takes
+    /// its place that the whole party can take on. Which one follows from the raid's id and that fighter's level
+    /// alone, so everyone waiting sees the boss the leader's game names when the raid starts. A raid that has
+    /// started is returned as it is.
     /// </summary>
+    public static RaidFight WithBoss(Game game, RaidFight fight)
+    {
+        if (fight.State != "waiting") return fight;
+        long weakest = fight.Fighters.Where(f => !f.Left && f.Level > 0).Select(f => f.Level).DefaultIfEmpty(1).Min();
+        int bossLevel = RaidBoss.LevelOf(game, fight.BossId, fight.BossArea);
+        if (bossLevel > 0 && bossLevel <= weakest) return fight;
+        BossPick? boss = RaidBoss.Pick(game, weakest, fight.Id);
+        return boss == null ? fight : fight with { BossId = boss.EnemyId, BossArea = boss.AreaId, BossName = boss.Name };
+    }
+
+    /// <summary>The leader starts the fight, against the boss the waiting area shows (see <see cref="WithBoss"/>).</summary>
     public void Start(Game game)
     {
         RaidFight? fight = Current;
         if (fight == null || fight.State != "waiting") return;
         string body = "{}";
-        long weakest = fight.Fighters.Where(f => f.Level > 0).Select(f => f.Level).DefaultIfEmpty(1).Min();
-        int bossLevel = RaidBoss.LevelOf(game, fight.BossId, fight.BossArea);
-        if (bossLevel == 0 || bossLevel > weakest)
+        RaidFight shown = WithBoss(game, fight);
+        if (shown.BossId != fight.BossId)
         {
-            BossPick? boss = RaidBoss.Pick(game, Random.Shared, weakest);
-            if (boss != null)
+            body = Json.Obj(w =>
             {
-                body = Json.Obj(w =>
-                {
-                    w.WriteStartObject("boss");
-                    w.WriteString("id", boss.EnemyId);
-                    w.WriteString("area", boss.AreaId);
-                    w.WriteString("name", boss.Name);
-                    w.WriteEndObject();
-                });
-            }
+                w.WriteStartObject("boss");
+                w.WriteString("id", shown.BossId);
+                w.WriteString("area", shown.BossArea);
+                w.WriteString("name", shown.BossName);
+                w.WriteEndObject();
+            });
         }
         GuildApi.Post($"/guilds/{fight.GuildId}/raid/fights/{fight.Id}/start", body, result =>
         {
@@ -818,9 +827,10 @@ internal sealed class RaidService
         }
         if (before.State == "waiting")
         {
+            string boss = (game == null ? now : WithBoss(game, now)).BossName;
             foreach (RaidFighter gone in before.Fighters.Where(f => f.Id != me && now.Fighters.All(n => n.Id != f.Id)))
             {
-                News?.Invoke(gone.Name + " left the waiting area", "Level " + now.Level + " raid: " + now.BossName, false);
+                News?.Invoke(gone.Name + " left the waiting area", "Level " + now.Level + " raid: " + boss, false);
             }
         }
 

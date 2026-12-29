@@ -11,6 +11,8 @@ namespace Melvor2.Chat;
 /// Adds a "Players" tab to the combat screen, after the game's own tabs on the player panel (stats, levels,
 /// attacks, spells, imbuements, prayer). It lists the guild mates in the same fight with their health, damage
 /// per second, the share of it that reaches my enemy, and their gear. The tab is hidden while fighting alone.
+/// In a guild raid it lists the other fighters in the raid instead, with the health and damage the guild
+/// server has for them. Nobody's damage is shared then: their attack bars only show how fast they attack.
 ///
 /// Each party member gets their own colour. It is used for their name and attack bar on the tab, and as the
 /// colour of the damage numbers their hits make on the enemy, so it is clear whose hit it was.
@@ -40,6 +42,8 @@ internal sealed class CombatTabHook
         public required Label HealthText;
         public required ProgressBar Attack;
         public required Label Damage;
+        /// <summary>In a raid: their attack interval, or 0 while it is not known or they are down.</summary>
+        public int RaidIntervalMs;
     }
 
     private static MethodInfo? s_addSplat;
@@ -56,6 +60,7 @@ internal sealed class CombatTabHook
     private VBoxContainer? _list;
     private string _built = "";
     private int _lastCount;
+    private bool _wasRaid;
     private bool _rebuild;
 
     public CombatTabHook(GuildService guilds)
@@ -118,6 +123,11 @@ internal sealed class CombatTabHook
     public void Frame()
     {
         if (_cards.Count == 0 || _page == null || !GodotObject.IsInstanceValid(_page) || !_page.IsVisibleInTree()) return;
+        foreach (Card raider in _cards.Values)
+        {
+            if (raider.RaidIntervalMs <= 0 || !GodotObject.IsInstanceValid(raider.Attack)) continue;
+            raider.Attack.Value = Time.GetTicksMsec() % (ulong)raider.RaidIntervalMs / (double)raider.RaidIntervalMs;
+        }
         PartyCombat fight = ModEntry.Fight;
         foreach (PartyFighter fighter in fight.Fighters)
         {
@@ -149,10 +159,15 @@ internal sealed class CombatTabHook
 
         PartyCombat fight = ModEntry.Fight;
         IReadOnlyList<PartyFighter> fighters = fight.Fighters;
+        RaidFight? raid = ModEntry.Raids is { Fighting: true } raids ? raids.Current : null;
+        // Those who fell or left stay listed, so the cards do not jump around during the fight.
+        List<string> ids = raid != null
+            ? raid.Fighters.Where(f => f.Id != _guilds.SteamId).Select(f => f.Id).ToList()
+            : fighters.Select(f => f.Id).ToList();
         int index = _tabs.GetTabIdxFromControl(_page);
         if (index < 0) return;
 
-        bool show = fighters.Count > 0;
+        bool show = ids.Count > 0;
         if (_tabs.IsTabHidden(index) == show)
         {
             if (!show && _tabs.CurrentTab == index) _tabs.CurrentTab = 0;
@@ -161,20 +176,22 @@ internal sealed class CombatTabHook
 
         // Someone joined the fight: bring the Players tab to the front so it is seen. Only on a join, so the
         // player can switch back to their stats afterwards without it jumping forward again.
-        if (fighters.Count > _lastCount) _tabs.CurrentTab = index;
-        _lastCount = fighters.Count;
+        if (ids.Count > _lastCount || (show && raid != null && !_wasRaid)) _tabs.CurrentTab = index;
+        _lastCount = ids.Count;
+        _wasRaid = raid != null;
         if (!show) return;
 
-        foreach (PartyFighter fighter in fighters) RequestProfile(fighter.Id);
+        foreach (string id in ids) RequestProfile(id);
 
-        string shape = string.Join(",", fighters.Select(f => f.Id));
+        string shape = (raid != null ? "raid:" : "") + string.Join(",", ids);
         if (shape != _built || _rebuild)
         {
             _built = shape;
             _rebuild = false;
-            Build(fighters);
+            Build(ids, raid != null);
         }
-        Update(fight, fighters);
+        if (raid != null) UpdateRaid(raid);
+        else Update(fight, fighters);
     }
 
     private void Forget()
@@ -224,7 +241,7 @@ internal sealed class CombatTabHook
         ModEntry.Log("Players tab added to the combat screen.");
     }
 
-    private void Build(IReadOnlyList<PartyFighter> fighters)
+    private void Build(IReadOnlyList<string> ids, bool raid)
     {
         if (_list == null) return;
         foreach (Node child in _list.GetChildren())
@@ -234,9 +251,9 @@ internal sealed class CombatTabHook
         }
         _cards.Clear();
 
-        for (int slot = 0; slot < fighters.Count; slot++)
+        for (int slot = 0; slot < ids.Count; slot++)
         {
-            PartyFighter fighter = fighters[slot];
+            string id = ids[slot];
             Color color = ColorOf(slot);
             var box = new VBoxContainer();
             box.AddThemeConstantOverride("separation", 4);
@@ -247,7 +264,7 @@ internal sealed class CombatTabHook
             title.AddThemeColorOverride("font_color", color);
             var titleRow = new HBoxContainer();
             titleRow.AddThemeConstantOverride("separation", 6);
-            if (Looks.PortraitOf(_guilds, _guilds.MemberById(fighter.Id)) is Texture2D portrait) titleRow.AddChild(Looks.Picture(portrait, 32));
+            if (Looks.PortraitOf(_guilds, _guilds.MemberById(id)) is Texture2D portrait) titleRow.AddChild(Looks.Picture(portrait, 32));
             titleRow.AddChild(swatch);
             titleRow.AddChild(title);
             box.AddChild(titleRow);
@@ -266,16 +283,18 @@ internal sealed class CombatTabHook
             var attack = new ProgressBar { ShowPercentage = false, MinValue = 0, MaxValue = 1, Step = 0, CustomMinimumSize = new Vector2(0, 8) };
             attack.AddThemeStyleboxOverride("background", new StyleBoxFlat { BgColor = new Color(0.12f, 0.1f, 0.09f) });
             attack.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = color });
-            attack.TooltipText = "Attack bar. When it fills, their hit lands on your enemy. Their hit numbers are this colour.";
+            attack.TooltipText = raid
+                ? "Attack bar: how fast they attack. Their damage comes off the boss's health every couple of seconds."
+                : "Attack bar. When it fills, their hit lands on your enemy. Their hit numbers are this colour.";
             box.AddChild(attack);
 
             var damage = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
             box.AddChild(damage);
 
-            box.AddChild(Gear(fighter.Id));
+            box.AddChild(Gear(id));
             box.AddChild(new HSeparator());
             _list.AddChild(box);
-            _cards[fighter.Id] = new Card { Title = title, Health = health, HealthText = healthText, Attack = attack, Damage = damage };
+            _cards[id] = new Card { Title = title, Health = health, HealthText = healthText, Attack = attack, Damage = damage };
         }
     }
 
@@ -306,6 +325,45 @@ internal sealed class CombatTabHook
                         ? Amount(fighter.LowHit) + " to " + Amount(fighter.HighHit) + " per hit, about " + Amount(fighter.Hit) + " on average."
                         : "about " + Amount(fighter.Hit) + " per hit.")
                 : "On an older version of the mod: no health or damage shared.";
+        }
+    }
+
+    /// <summary>
+    /// The cards during a raid. Health and damage dealt are the server's figures, as in the raid window; damage
+    /// per second, attack speed and hit chance are what the fighter's own game last shared with the guild.
+    /// </summary>
+    private void UpdateRaid(RaidFight raid)
+    {
+        long total = raid.Fighters.Sum(f => f.Damage);
+        string Dealt(RaidFighter fighter) => fighter.Damage.ToString("N0")
+            + (total > 0 ? " (" + Math.Round(fighter.Damage * 100.0 / total) + "%)" : "");
+
+        if (_summary != null)
+        {
+            RaidFighter? mine = raid.Fighters.FirstOrDefault(f => f.Id == _guilds.SteamId);
+            _summary.Text = "Level " + raid.Level + " raid: " + raid.BossName
+                + "\nBoss health " + Math.Max(0, raid.Hp).ToString("N0") + " / " + raid.MaxHp.ToString("N0")
+                + (mine == null ? "" : "\nYour damage: " + Dealt(mine));
+        }
+
+        foreach (RaidFighter fighter in raid.Fighters)
+        {
+            if (!_cards.TryGetValue(fighter.Id, out Card? card)) continue;
+            bool down = !fighter.Alive || fighter.Left;
+            long maxHp = Math.Max(1, fighter.MaxHp);
+            long hp = down ? 0 : Math.Clamp(fighter.Hp, 0, maxHp);
+            card.Title.Text = fighter.Name + "   combat level " + fighter.Level;
+            card.Health.MaxValue = maxHp;
+            card.Health.Value = hp;
+            card.HealthText.Text = fighter.Left ? "Left" : !fighter.Alive ? "Fallen" : hp + " / " + maxHp;
+            Guilds.MemberInfo? member = _guilds.MemberById(fighter.Id);
+            bool known = !down && member is { HasCombat: true, IntervalMs: >= 250 } && _guilds.ServerNow - member.LastSeen < 60_000;
+            card.RaidIntervalMs = known ? (int)Math.Min(member!.IntervalMs, 60000) : 0;
+            if (!known) card.Attack.Value = 0;
+            card.Damage.Text = (known
+                ? "Deals " + member!.Dps + " per second, attacking every " + (card.RaidIntervalMs / 1000.0).ToString("0.#") + "s"
+                    + (member.HitPercent >= 1 ? " and hitting " + Math.Min(member.HitPercent, 100) + "% of the time" : "") + ".\n"
+                : "") + "Damage dealt to the boss: " + Dealt(fighter);
         }
     }
 

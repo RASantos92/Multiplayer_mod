@@ -62,14 +62,18 @@ internal sealed class RaidBoss
     /// <paramref name="maxLevel"/> (the weakest fighter's) and at least half of the strongest such monster's.
     /// A monster far above a fighter cannot be hit by them at all. When every monster is above
     /// <paramref name="maxLevel"/>, the weakest monster is the boss. Null if the game has no monsters.
+    /// With a <paramref name="seed"/> the pick is not random: the same seed and level give the same monster
+    /// every time, in every player's game (as long as their games have the same monsters).
     /// </summary>
-    public static BossPick? Pick(Game game, Random random, long maxLevel)
+    public static BossPick? Pick(Game game, long maxLevel, string? seed = null)
     {
         CombatEntity? combat = CombatAccess.Find(game);
         if (combat == null) return null;
         List<(CombatArea Area, Enemy Enemy, int Level)> all = combat.Areas.ActiveAreas.Keys.OfType<CombatArea>()
+            .OrderBy(a => a.Id, StringComparer.Ordinal)
             .SelectMany(a => a.Enemies.Select(e => (Area: a, Enemy: e, Level: e.CombatLevel)))
-            .GroupBy(c => c.Enemy.Id).Select(g => g.First()).ToList();
+            .GroupBy(c => c.Enemy.Id).Select(g => g.First())
+            .OrderBy(c => c.Enemy.Id, StringComparer.Ordinal).ToList();
         if (all.Count == 0) return null;
         List<(CombatArea Area, Enemy Enemy, int Level)> fit = all.Where(c => c.Level <= maxLevel).ToList();
         (CombatArea Area, Enemy Enemy, int Level) pick;
@@ -81,10 +85,18 @@ internal sealed class RaidBoss
         {
             int top = fit.Max(c => c.Level);
             List<(CombatArea Area, Enemy Enemy, int Level)> band = fit.Where(c => c.Level * 2 >= top).ToList();
-            pick = band[random.Next(band.Count)];
+            pick = band[seed == null ? Random.Shared.Next(band.Count) : (int)(Hash(seed) % (uint)band.Count)];
         }
         string name = pick.Enemy.DisplayName.Message;
         return new BossPick(pick.Enemy.Id, pick.Area.Id, name.Length > 60 ? name.Substring(0, 60) : name);
+    }
+
+    /// <summary>FNV-1a. string.GetHashCode differs between runs of the game, so it cannot be used for this.</summary>
+    private static uint Hash(string text)
+    {
+        uint hash = 2166136261;
+        foreach (char c in text) hash = unchecked((hash ^ c) * 16777619);
+        return hash;
     }
 
     /// <summary>The combat level of a monster in this game, or 0 when the game does not have it.</summary>
